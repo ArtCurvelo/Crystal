@@ -624,3 +624,12 @@ Pedido do diretor: formações gigantes e vários minérios; depois, "vê se a d
 - Tentativas sem ganho, descartadas:
   - vértices do terreno em paralelo: o tempo está na criação das malhas e da colisão;
   - desligar efeitos da Média no Forward+: 6–11% cada aqui, sem como saber numa RTX.
+
+## Transições sem travar (pedido do diretor)
+- Medição nova: cada transição (escurece → troca → clareia) registra duração, pior quadro e custo da troca (`Main.TransitionStats`, log `[Transição]`). Benchmark `--bench-transitions` faz vila, casa, mina e Profundezas duas vezes.
+- Causa: a primeira vez em cada lugar a placa compilava os shaders dali (vila, casa, lanterna do capacete, cada região). OpenGL: a tela parava 1,8–2,4 s; na segunda vez, ~80 ms.
+- Correção (`Main.WarmUpPlaces`): na abertura, atrás da tela de carregamento, uma câmera com a lanterna do capacete passa 1 quadro na vila, na casa e em cada região (mina e Profundezas), com o ambiente de cada lugar.
+- Resultado:
+  - OpenGL: pior quadro em qualquer transição ≤ 135 ms, inclusive a primeira; abertura igual (~11,3 s).
+  - Forward+: primeira entrada na vila 1,7 s → 0,48 s (o quadro normal dessa placa simulada).
+- `--no-warmup` desliga, para comparação.

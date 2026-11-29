@@ -361,6 +361,9 @@ public partial class Main : Node
         var frameMs = new System.Collections.Generic.List<ulong>();
         for (int i = 0; i < 5; i++) { ulong f0 = Time.GetTicksMsec(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); frameMs.Add(Time.GetTicksMsec() - f0); }
         GD.Print($"[Boot] Boot() começou em {tBoot} ms; 5 quadros de aquecimento: {string.Join(", ", frameMs)} ms");
+        ulong tWarm = Time.GetTicksMsec();
+        if (!args.Contains("--no-warmup")) await WarmUpPlaces();
+        GD.Print($"[Boot] aquecimento dos lugares: {Time.GetTicksMsec() - tWarm} ms");
         _menuCam.Far = 120f;
         ApplyLightQuality();
         Settings.Changed += ApplyLightQuality;
@@ -400,6 +403,53 @@ public partial class Main : Node
             if (bot.Contains('=') && float.TryParse(bot.Split('=')[1], System.Globalization.CultureInfo.InvariantCulture, out float mins)) b.MaxGameMinutes = mins;
             AddChild(b);
         }
+    }
+
+    /// <summary>
+    /// Aquecimento atrás da tela de carregamento: uma câmera com a lanterna do capacete passa pela vila, pela casa e por
+    /// cada região (mina e Profundezas). A placa de vídeo compila os shaders de cada lugar aqui, e não na primeira vez
+    /// que o jogador chega lá (a tela ficava parada 2 s na primeira entrada em cada lugar).
+    /// </summary>
+    async System.Threading.Tasks.Task WarmUpPlaces()
+    {
+        var rig = new Node3D { Name = "WarmUpRig" };
+        World.GetParent().AddChild(rig);
+        var cam = new Camera3D { Near = 0.05f, Far = 140f, Fov = Settings.Data.Fov };
+        rig.AddChild(cam);
+        var f = Rendering.RenderFeatures.Current;
+        rig.AddChild(new SpotLight3D { LightColor = new Color(1f, 0.93f, 0.82f), LightEnergy = 4.6f, SpotRange = 48f, SpotAngle = 40f, ShadowEnabled = f.LampShadows, Position = new Vector3(0.12f, 0.1f, 0.05f) });
+        rig.AddChild(new OmniLight3D { LightColor = new Color(0.85f, 0.88f, 1f), LightEnergy = 0.9f, OmniRange = 10f });
+        cam.Current = true;
+        bool townVis = World.Town.Visible, houseVis = World.House.Visible;
+        var points = new System.Collections.Generic.List<(Vector3 pos, float yaw, RegionDef env, bool town)>
+        {
+            (World.Town.ArrivePoint + Vector3.Up * 1.6f, Town.ArriveYaw, GameData.Regions[0], true),
+            (PlayerHouse.Origin + new Vector3(-1.9f, 1.7f, 1.4f), -Mathf.Pi / 2, GameData.Regions[0], true),
+        };
+        for (int i = 0; i < World.Layouts.Count; i++)
+        {
+            var L = World.Layouts[i];
+            if (L.PathPoints.Count < 2) continue;
+            var a = L.PathPoints[L.PathPoints.Count / 3];
+            var b = L.PathPoints[L.PathPoints.Count / 3 + 1];
+            points.Add((L.OnGround(a.X, a.Z, 1.6f), Mathf.Atan2(-(b.X - a.X), -(b.Z - a.Z)), GameData.Regions[i], false));
+        }
+        foreach (var (pos, yaw, env, town) in points)
+        {
+            World.Town.Visible = town;
+            World.House.Visible = town;
+            _env.SetRegion(env, true);
+            _env.SetTown(town, false);
+            rig.GlobalPosition = pos;
+            rig.Rotation = new Vector3(0, yaw, 0);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+        World.Town.Visible = townVis;
+        World.House.Visible = houseVis;
+        _env.SetTown(false, true);
+        _env.SetRegion(GameData.Regions[0], true);
+        _menuCam.Current = true;
+        rig.QueueFree();
     }
 
     CanvasLayer BuildLoadingOverlay()
@@ -661,13 +711,55 @@ public partial class Main : Node
     {
         _fading = true;
         Player.InputEnabled = false;
+        TransitionStats.Begin();
         var tw = CreateTween();
         tw.TweenProperty(_fadeRect, "color:a", 1f, 0.25f);
-        tw.TweenCallback(Callable.From(() => { mid(); }));
+        tw.TweenCallback(Callable.From(() => { ulong t = Time.GetTicksUsec(); mid(); TransitionStats.MidMs = (Time.GetTicksUsec() - t) / 1000.0; }));
         tw.TweenInterval(0.15f);
         tw.TweenProperty(_fadeRect, "color:a", 0f, 0.35f);
-        tw.TweenCallback(Callable.From(() => { _fading = false; ReturnToGameplay(); }));
+        tw.TweenCallback(Callable.From(() => { _fading = false; TransitionStats.End(); ReturnToGameplay(); }));
     }
+
+    /// <summary>Medição das transições (escurece → troca → clareia): duração, pior quadro e o custo da troca.</summary>
+    public static class TransitionStats
+    {
+        public static bool Running;
+        public static ulong StartUsec, LastUsec;
+        public static double WorstMs, MidMs;
+        public static int Frames;
+        public static string Last = "";
+        public static void Begin() { Running = true; StartUsec = LastUsec = Time.GetTicksUsec(); WorstMs = 0; Frames = 0; MidMs = 0; }
+        public static void Frame()
+        {
+            if (!Running) return;
+            ulong now = Time.GetTicksUsec();
+            WorstMs = System.Math.Max(WorstMs, (now - LastUsec) / 1000.0);
+            LastUsec = now;
+            Frames++;
+        }
+        public static void End()
+        {
+            if (!Running) return;
+            Running = false;
+            Last = $"total {(Time.GetTicksUsec() - StartUsec) / 1000.0:0} ms · pior quadro {WorstMs:0} ms · troca {MidMs:0} ms · {Frames} quadros";
+            GD.Print("[Transição] " + Last);
+        }
+    }
+
+    /// <summary>Usado pelo benchmark de transições.</summary>
+    public void BenchTransition(string kind)
+    {
+        switch (kind)
+        {
+            case "mina": GoToMine(); break;
+            case "casa_entra": UseHouseDoor(true); break;
+            case "casa_sai": UseHouseDoor(false); break;
+            case "profundezas": EnterDeep(GameData.Deep.First()); break;
+            case "sai_profundezas": ExitDeep(GameData.Deep.First().Id); break;
+            case "vila": FadeThrough(() => PlaceTo(World.Town.ArrivePoint, Town.ArriveYaw)); break;
+        }
+    }
+    public bool Fading => _fading;
 
     void PlaceTo(Vector3 pos, float yaw)
     {
@@ -1251,6 +1343,7 @@ public partial class Main : Node
             _menuCam.LookAt(cc + new Vector3(0, 1.6f, -3f), Vector3.Up);
             return;
         }
+        TransitionStats.Frame();
         UpdateRegion(false);
         UpdateExploration();
         CheckBoss();

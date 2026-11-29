@@ -43,6 +43,20 @@ public partial class Benchmark : Node
         GetTree().Root.AddChild(new ProcessStopwatch { ProcessPriority = int.MinValue, ProcessPhysicsPriority = int.MinValue });
         GetTree().Root.AddChild(new ProcessStopwatch { IsEnd = true, ProcessPriority = int.MaxValue, ProcessPhysicsPriority = int.MaxValue });
 
+        if (OS.GetCmdlineUserArgs().Contains("--bench-transitions"))
+        {
+            // cada transição duas vezes: a 1ª pega a compilação de shaders do lugar novo, a 2ª mostra o custo normal
+            foreach (var kind in new[] { "vila", "casa_entra", "casa_sai", "mina", "vila", "mina", "profundezas", "sai_profundezas", "profundezas", "sai_profundezas", "casa_entra", "casa_sai" })
+            {
+                Main.BenchTransition(kind);
+                await Wait(0.05f);
+                for (int i = 0; i < 600 && Main.Fading; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                GD.Print($"[Bench] transição {kind,-16} {Main.TransitionStats.Last}");
+                await Wait(1.0f);
+            }
+            GameState.Instance.QuitClean();
+            return;
+        }
         // vistas fixas no mapa de cavernas: ao longo do caminho principal de cada região
         var W = Main.World;
         (string, Vector3, float, float) Along(string name, int region, int node)
