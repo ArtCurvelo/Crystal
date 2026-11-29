@@ -611,3 +611,4 @@ Pedido do diretor: formações gigantes e vários minérios; depois, "vê se a d
 - Agora cada depósito cria os próprios objetos de malha apontando para as malhas compartilhadas. Teste: mesmo formato = mesma malha; materiais próprios.
 - Tentativa descartada: fundir as partes numa malha com várias superfícies gastou mais memória (941 MB).
 - Visual dos depósitos conferido lado a lado (`--shots-deposits`): igual.
+- Marcador de objetivo: procura o depósito mais perto só na região atual (listas prontas por região). Picos a cada 0,4 s: 1,6–2,2 ms → 0,2–0,3 ms. Benchmark `--bench-prof` mostra o tempo por seção.

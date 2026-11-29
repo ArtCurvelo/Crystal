@@ -82,6 +82,7 @@ public partial class Benchmark : Node
             double procSum = 0, procMax = 0, physSum = 0;
             var frameMs = new List<double>();
             ProcessStopwatch.Reset();
+            Prof.On = true; Prof.Report();
             int gc0 = System.GC.CollectionCount(0), gc1 = System.GC.CollectionCount(1), gc2 = System.GC.CollectionCount(2);
             long alloc0 = System.GC.GetTotalAllocatedBytes();
             ulong last = Time.GetTicksUsec();
@@ -100,6 +101,7 @@ public partial class Benchmark : Node
             double p95 = frameMs[(int)(frameMs.Count * 0.95)], fmax = frameMs[^1];
             if (mining) Input.ActionRelease("mine");
             if (OS.GetCmdlineUserArgs().Contains("--bench-nodes") && name.Contains("acampamento")) PrintProcessing();
+            if (OS.GetCmdlineUserArgs().Contains("--bench-prof")) GD.Print($"[Bench] seções {name}: " + Prof.Report());
             // --bench-shots=DIR: foto de cada vista (para comparar o visual entre qualidades)
             var shots = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--bench-shots="));
             if (shots != null) GetViewport().GetTexture().GetImage().SavePng($"{shots.Substring(14)}/{name.Replace(' ', '_')}_q{Quality}.png");

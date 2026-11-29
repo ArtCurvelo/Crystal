@@ -180,6 +180,14 @@ public partial class ObjectiveMarker : Node3D
         float bd = float.MaxValue, od = float.MaxValue;
         var p = PlayerPos();
         var gs = GameState.Instance;
+        // primeiro só a região atual (lista pronta); as outras só se aqui não tiver
+        foreach (var c in World.CrystalsIn(here.Index))
+        {
+            if (c.Material.Id != mat || !c.IsMineable) continue;
+            float dd = c.GlobalPosition.DistanceSquaredTo(p);
+            if (dd < bd) { bd = dd; best = c; }
+        }
+        if (best != null) return best;
         foreach (var c in World.Crystals)
         {
             if (c.Material.Id != mat || !c.IsMineable) continue;
@@ -203,7 +211,8 @@ public partial class ObjectiveMarker : Node3D
         Crystal best = null;
         float bd = float.MaxValue;
         var p = PlayerPos();
-        foreach (var c in World.Crystals)
+        int ri = World.RegionRoots.IndexOf(root);
+        foreach (var c in ri >= 0 ? World.CrystalsIn(ri) : World.Crystals)
         {
             if (c.GetParent() != root || !c.IsMineable || c.Material.Special) continue;
             float dd = c.GlobalPosition.DistanceSquaredTo(p);

@@ -127,7 +127,8 @@ public partial class WorldBuilder : Node3D
     List<Crystal>[] _crystalsByRegion;
     int _crystalsByRegionCount = -1;
 
-    List<Crystal> CrystalsIn(int region)
+    /// <summary>Depósitos de uma região (lista pronta, sem percorrer o mundo todo).</summary>
+    public List<Crystal> CrystalsIn(int region)
     {
         if (_crystalsByRegion == null || _crystalsByRegionCount != Crystals.Count)
         {
