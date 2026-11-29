@@ -762,8 +762,9 @@ public partial class UpdateScreen : ModalScreen
 
     public void Show(UpdateManifest m)
     {
-        string notes = string.IsNullOrWhiteSpace(m.Notes) ? "" : "\n\n" + m.Notes;
-        _notes.Text = Loc.F("Versão instalada: v{0}   →   nova: v{1}{2}", UpdateManager.CurrentVersion, m.Version, notes);
+        // o que mudou fica no jornal de atualizações (botão Novidades do menu), depois de atualizar
+        _notes.Text = Loc.F("Versão instalada: v{0}   →   nova: v{1}", UpdateManager.CurrentVersion, m.Version) + "\n\n" +
+                      Loc.T("Depois de atualizar, veja o que mudou no botão NOVIDADES do menu inicial.");
         if (Updater.NeedsFullInstaller)
         {
             _status.Text = Loc.T("Esta versão usa um motor novo e precisa do instalador completo.");
@@ -856,5 +857,69 @@ public partial class BackupScreen : ModalScreen
             h.AddChild(b);
             _list.AddChild(row);
         }
+    }
+}
+
+/// <summary>Jornal de atualizações: as principais mudanças de cada versão (botão "Novidades" do menu inicial).</summary>
+public partial class ChangelogScreen : ModalScreen
+{
+    VBoxContainer _list;
+    ScrollContainer _scroll;
+    Button _close;
+
+    public override void _Ready()
+    {
+        BuildFrame("NOVIDADES", new Vector2(760, 600), UiTheme.Gold);
+        Layer = 30;
+        _scroll = new ScrollContainer { CustomMinimumSize = new Vector2(720, 470), HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
+        Body.AddChild(_scroll);
+        _list = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        _list.AddThemeConstantOverride("separation", 14);
+        _scroll.AddChild(_list);
+        var foot = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.End };
+        Body.AddChild(foot);
+        _close = UiTheme.Button("Fechar", Close, 160, 18);
+        foot.AddChild(_close);
+    }
+
+    public override void Refresh()
+    {
+        UiTheme.ClearChildren(_list);
+        string seen = Settings.Data.LastSeenChangelog;
+        foreach (var e in ChangelogData.All)
+        {
+            bool isNew = string.IsNullOrEmpty(seen) ? e == ChangelogData.Latest : ChangelogData.Newer(e.Version, seen);
+            var card = new PanelContainer();
+            card.AddThemeStyleboxOverride("panel", UiTheme.Chamfer(UiTheme.Card, new Color(isNew ? UiTheme.Gold : UiTheme.Cyan, isNew ? 0.6f : 0.2f), 8, isNew ? 2 : 1, 14, 8));
+            _list.AddChild(card);
+            var v = new VBoxContainer();
+            v.AddThemeConstantOverride("separation", 4);
+            card.AddChild(v);
+            var head = new HBoxContainer();
+            v.AddChild(head);
+            var title = UiTheme.Label(Loc.F("v{0} · {1}", e.Version, Loc.T(e.Title)), 20, isNew ? UiTheme.Gold : UiTheme.Text, true);
+            title.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            head.AddChild(title);
+            if (isNew) head.AddChild(UiTheme.Label(Loc.T("NOVO"), 14, UiTheme.Gold, true));
+            head.AddChild(UiTheme.Label(e.Date, 14, UiTheme.Muted));
+            foreach (var h in e.Highlights)
+            {
+                var l = UiTheme.Label("•  " + Loc.T(h), 16, UiTheme.Text);
+                l.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                l.CustomMinimumSize = new Vector2(660, 0);
+                v.AddChild(l);
+            }
+        }
+        _scroll.ScrollVertical = 0;
+        Accessibility.Speak(Loc.F("Novidades da versão {0}: {1}", ChangelogData.Latest.Version, string.Join(" ", System.Linq.Enumerable.Select(ChangelogData.Latest.Highlights, Loc.T))), true);
+        _close.CallDeferred(Control.MethodName.GrabFocus);
+    }
+
+    public override void Close()
+    {
+        // abriu o jornal: a versão atual deixa de ser "novidade"
+        Settings.Data.LastSeenChangelog = ChangelogData.Latest.Version;
+        Settings.Save();
+        base.Close();
     }
 }

@@ -73,6 +73,7 @@ public partial class TestRunner : Node
             Run("Cavernas geradas em paralelo (mesmo mapa)", TestParallelLayouts);
             Run("Depósitos compartilham malhas (memória)", TestOreMeshSharing);
             Run("Relatório de desempenho", TestPerfReport);
+            Run("Jornal de atualizações", TestChangelog);
             Run("Vila: encomendas do quadro", () =>
             {
                 Fresh(); GS.NewGame();
@@ -1837,6 +1838,25 @@ public partial class TestRunner : Node
         Check(ra.Materials.Count > 0 && ra.Materials.Zip(rb.Materials).All(p => !ReferenceEquals(p.First, p.Second)), "cada depósito tem os próprios materiais (brilho de dano individual)");
         Check(Mathf.IsEqualApprox(rb.Height, ra.Height * 1.3f), "altura acompanha o tamanho");
         a.Free(); b.Free();
+    }
+
+    void TestChangelog()
+    {
+        var all = ChangelogData.All;
+        Check(all.Count > 5 && all.All(e => e.Highlights.Length > 0 && !string.IsNullOrWhiteSpace(e.Title)), "jornal de atualizações com entradas");
+        Check(all.Select(e => e.Version).Distinct().Count() == all.Count, "versões sem repetir");
+        bool sorted = true;
+        for (int i = 1; i < all.Count; i++) sorted &= ChangelogData.Newer(all[i - 1].Version, all[i].Version);
+        Check(sorted, "versão mais nova em cima");
+        string current = (string)ProjectSettings.GetSetting("application/config/version");
+        Check(!ChangelogData.Newer(current, ChangelogData.Latest.Version), $"a versão instalada ({current}) tem entrada no jornal (a mais nova é {ChangelogData.Latest.Version})");
+        Check(ChangelogData.Newer("0.30.0", "0.29.4") && ChangelogData.Newer("0.29.10", "0.29.4") && !ChangelogData.Newer("0.29.4", "0.29.4"), "comparação de versões");
+        string before = Settings.Data.LastSeenChangelog;
+        Settings.Data.LastSeenChangelog = "";
+        Check(MainMenu.HasUnseenNews, "sem ter aberto o jornal: botão Novidades em destaque");
+        Settings.Data.LastSeenChangelog = ChangelogData.Latest.Version;
+        Check(!MainMenu.HasUnseenNews, "depois de abrir: sem destaque");
+        Settings.Data.LastSeenChangelog = before;
     }
 
     void TestPerfReport()

@@ -7,7 +7,8 @@ namespace CrystalExcavator.UI;
 /// <summary>Menu principal sobre o cenário 3D (câmera orbitando a caverna inicial).</summary>
 public partial class MainMenu : CanvasLayer
 {
-    public Action OnContinue, OnNewGame, OnSettings, OnHelp, OnBackups, OnQuit;
+    public Action OnContinue, OnNewGame, OnSettings, OnHelp, OnBackups, OnQuit, OnChangelog;
+    Button _news;
     Button _backups;
     Label _version;
     string _versionBase;
@@ -74,6 +75,10 @@ public partial class MainMenu : CanvasLayer
         UiTheme.Place(_version, Control.LayoutPreset.BottomLeft, new Vector2(24, -40));
         _root.AddChild(_version);
         _versionBase = _version.Text;
+        // jornal de atualizações no canto inferior direito
+        _news = UiTheme.Button("", () => OnChangelog?.Invoke(), 300, 18);
+        UiTheme.Place(_news, Control.LayoutPreset.BottomRight, new Vector2(-344, -104), new Vector2(320, 50));
+        _root.AddChild(_news);
         var credit = UiTheme.Shadowed(UiTheme.Label("Todos os gráficos e sons são gerados proceduralmente.", 14, UiTheme.Muted, false, HorizontalAlignment.Right));
         UiTheme.Place(credit, Control.LayoutPreset.BottomRight, new Vector2(-520, -40), new Vector2(496, 0));
         _root.AddChild(credit);
@@ -103,9 +108,21 @@ public partial class MainMenu : CanvasLayer
                 _continue.Text = Loc.F("Continuar   ·   {0}   ·   {1}h{2:00}", GameState.FormatMoney(d.Money), (int)t.TotalHours, t.Minutes);
             }
         }
+        RefreshNews();
         _root.Modulate = new Color(1, 1, 1, 0);
         CreateTween().TweenProperty(_root, "modulate:a", 1f, 0.6f);
         (hasSave ? _continue : (Button)_buttons.GetChild(1)).GrabFocus();
+    }
+
+    /// <summary>Há versão no jornal que o jogador ainda não abriu?</summary>
+    public static bool HasUnseenNews => Data.ChangelogData.Newer(Data.ChangelogData.Latest.Version, Settings.Data.LastSeenChangelog ?? "");
+
+    public void RefreshNews()
+    {
+        if (_news == null) return;
+        bool unseen = HasUnseenNews;
+        _news.Text = unseen ? Loc.F("★ Novidades da v{0}", Data.ChangelogData.Latest.Version) : Loc.F("Novidades · v{0}", Data.ChangelogData.Latest.Version);
+        _news.AddThemeColorOverride("font_color", unseen ? UiTheme.Gold : UiTheme.Text);
     }
 
     public new void Hide() => Visible = false;
@@ -116,5 +133,6 @@ public partial class MainMenu : CanvasLayer
         _t += (float)delta;
         float g = 0.5f + 0.5f * Mathf.Sin(_t * 1.4f);
         _title.Modulate = new Color(1f, 1f, 1f).Lerp(new Color(1.12f, 1.15f, 1.2f), g * 0.5f); // pulso de brilho
+        if (_news != null) _news.Modulate = HasUnseenNews ? new Color(1f, 1f, 1f).Lerp(new Color(1.3f, 1.2f, 0.8f), g) : Colors.White;
     }
 }

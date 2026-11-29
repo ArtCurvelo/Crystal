@@ -633,3 +633,11 @@ Pedido do diretor: formações gigantes e vários minérios; depois, "vê se a d
   - OpenGL: pior quadro em qualquer transição ≤ 135 ms, inclusive a primeira; abertura igual (~11,3 s).
   - Forward+: primeira entrada na vila 1,7 s → 0,48 s (o quadro normal dessa placa simulada).
 - `--no-warmup` desliga, para comparação.
+
+## Jornal de atualizações (pedido do diretor)
+- Botão "Novidades · vX" no canto inferior direito do menu inicial. Enquanto houver versão que o jogador não abriu, fica dourado, pulsando e com ★ (`Settings.LastSeenChangelog`).
+- `UI/ChangelogScreen` (em Menus.cs): versões da mais nova para a mais antiga, 1 a 4 pontos principais cada; as não vistas ficam marcadas NOVO. Esc/B fecham.
+- Dados em `Data/ChangelogData.cs`, resumidos das notas publicadas desde a v0.4.
+- A tela "nova versão disponível" não mostra mais as notas: só a versão instalada e a nova, e avisa que o que mudou aparece no botão NOVIDADES depois de atualizar.
+- **Regra nova de publicação:** `publish_update.sh` cancela se não existir a entrada da versão nova em `ChangelogData.cs`. Teste: entradas ordenadas, sem repetição, versão instalada coberta.
+- Os textos do jornal estão em português (em inglês/espanhol aparecem em português até ganharem tradução).

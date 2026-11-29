@@ -369,6 +369,14 @@ public static partial class LocTables
         list.Add(("Alta", "High", "Alta"));
         list.Add(("Baixa", "Low", "Baja"));
         list.Add(("Mapa", "Map", "Mapa"));
+        list.Add(("NOVIDADES", "WHAT'S NEW", "NOVEDADES"));
+        list.Add(("NOVO", "NEW", "NUEVO"));
+        list.Add(("★ Novidades da v{0}", "★ What's new in v{0}", "★ Novedades de la v{0}"));
+        list.Add(("Novidades · v{0}", "What's new · v{0}", "Novedades · v{0}"));
+        list.Add(("v{0} · {1}", "v{0} · {1}", "v{0} · {1}"));
+        list.Add(("Novidades da versão {0}: {1}", "What's new in version {0}: {1}", "Novedades de la versión {0}: {1}"));
+        list.Add(("Versão instalada: v{0}   →   nova: v{1}", "Installed version: v{0}   →   new: v{1}", "Versión instalada: v{0}   →   nueva: v{1}"));
+        list.Add(("Depois de atualizar, veja o que mudou no botão NOVIDADES do menu inicial.", "After updating, see what changed with the WHAT'S NEW button on the main menu.", "Después de actualizar, mira lo que cambió en el botón NOVEDADES del menú inicial."));
         list.Add(("Dívida quitada", "Debt paid off", "Deuda saldada"));
         list.Add(("A Guilda não tem mais nada a cobrar de você... por enquanto.", "The Guild has nothing left to collect from you... for now.", "El Gremio ya no tiene nada que cobrarte... por ahora."));
         list.Add(("Missão aceita", "Mission accepted", "Misión aceptada"));

@@ -20,6 +20,8 @@ OLD=$(grep -oP 'config/version="\K[^"]+' project.godot)
 IFS=. read -r MA MI PA <<< "$OLD"
 # BUMP=minor ./tools/publish_update.sh "notas"  → 0.2.8 vira 0.3.0 (atualizações grandes)
 if [ "${BUMP:-patch}" = "minor" ]; then NEW="$MA.$((MI + 1)).0"; else NEW="$MA.$MI.$((PA + 1))"; fi
+# o jornal de atualizações (botão Novidades) precisa da entrada da versão nova
+grep -q "new(\"$NEW\"" scripts/Data/ChangelogData.cs || { echo "Falta a entrada v$NEW em scripts/Data/ChangelogData.cs (jornal de atualizações): publicação cancelada."; exit 1; }
 sed -i "s/^config\/version=\"$OLD\"/config\/version=\"$NEW\"/" project.godot
 echo "$OLD -> $NEW"
 

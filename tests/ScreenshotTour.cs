@@ -31,6 +31,17 @@ public partial class ScreenshotTour : Node
         Settings.Apply(GetTree());
         await Wait(1.5f);
         await Shot("01_menu");
+        if (System.Linq.Enumerable.Contains(OS.GetCmdlineUserArgs(), "--shots-news"))
+        {
+            Settings.Data.LastSeenChangelog = "";
+            await Wait(0.3f);
+            await Shot("55_menu_news");
+            Main.OpenChangelogForTour();
+            await Wait(0.6f);
+            await Shot("55_changelog");
+            GameState.Instance.QuitClean();
+            return;
+        }
         Main.OpenHelpForTour();
         await Wait(0.5f);
         await Shot("01b_help");

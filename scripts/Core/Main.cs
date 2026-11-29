@@ -131,8 +131,12 @@ public partial class Main : Node
             OnSettings = () => _settings.Open(),
             OnBackups = () => _backups.Open(),
             OnQuit = QuitGame,
+            OnChangelog = () => _changelog.Open(),
         };
         AddChild(_menu);
+        _changelog = new ChangelogScreen();
+        _changelog.Closed += () => _menu.RefreshNews();
+        AddChild(_changelog);
         _shop = new ShopScreen();
         _shop.Closed += ReturnToGameplay;
         AddChild(_shop);
@@ -886,6 +890,7 @@ public partial class Main : Node
     MissionScreen _missions;
     ForgeScreen _forge;
     DiaryScreen _diary;
+    ChangelogScreen _changelog;
     MapScreen _map;
     DialogueScreen _dialogue;
     IntroComic _flashback;
@@ -1200,19 +1205,20 @@ public partial class Main : Node
 
     public void OpenCodexForTour() => _codex.Open();
     public void OpenHelpForTour() => _help.Open();
+    public void OpenChangelogForTour() => _changelog.Open();
     public void OpenSettingsForTour() => _settings.Open();
     public void OpenCompletionForTour() => _completion.Open();
 
     /// <summary>Fecha qualquer janela e volta ao jogo (usado pelo tour de capturas).</summary>
     public void CloseAllForTour()
     {
-        foreach (var sc in new ModalScreen[] { _debug, _goblin, _choice, _missions, _forge, _diary, _map, _deepTravel, _home, _shop, _sell, _pause, _settings, _confirm, _codex, _help, _completion, _updateScreen, _backups })
+        foreach (var sc in new ModalScreen[] { _debug, _goblin, _choice, _missions, _forge, _diary, _map, _changelog, _deepTravel, _home, _shop, _sell, _pause, _settings, _confirm, _codex, _help, _completion, _updateScreen, _backups })
             sc?.CloseSilently();
         GetTree().Paused = false;
         if (Player != null) Player.InputEnabled = true;
     }
 
-    bool AnyModal() => (_choice?.IsOpen ?? false) || (_missions?.IsOpen ?? false) || (_forge?.IsOpen ?? false) || (_diary?.IsOpen ?? false) || (_map?.IsOpen ?? false) || (_deepTravel?.IsOpen ?? false) || StoryPlaying || _home.IsOpen || _shop.IsOpen || _sell.IsOpen || _pause.IsOpen || _settings.IsOpen || _confirm.IsOpen || _codex.IsOpen || _help.IsOpen || _completion.IsOpen || _updateScreen.IsOpen || _backups.IsOpen || (_debug?.IsOpen ?? false) || (_goblin?.IsOpen ?? false);
+    bool AnyModal() => (_choice?.IsOpen ?? false) || (_missions?.IsOpen ?? false) || (_forge?.IsOpen ?? false) || (_diary?.IsOpen ?? false) || (_map?.IsOpen ?? false) || (_changelog?.IsOpen ?? false) || (_deepTravel?.IsOpen ?? false) || StoryPlaying || _home.IsOpen || _shop.IsOpen || _sell.IsOpen || _pause.IsOpen || _settings.IsOpen || _confirm.IsOpen || _codex.IsOpen || _help.IsOpen || _completion.IsOpen || _updateScreen.IsOpen || _backups.IsOpen || (_debug?.IsOpen ?? false) || (_goblin?.IsOpen ?? false);
 
     public override void _Input(InputEvent e) => InputHints.Observe(e);
 
@@ -1264,6 +1270,7 @@ public partial class Main : Node
             if (_updateScreen.IsOpen) { _updateScreen.Close(); return; }
             if (_backups.IsOpen) { _backups.Close(); return; }
             if (_settings.IsOpen) { _settings.Close(); return; }
+            if (_changelog?.IsOpen ?? false) { _changelog.Close(); return; }
             if (_codex.IsOpen) { _codex.Close(); return; }
             if (_help.IsOpen) { _help.Close(); return; }
             if (_completion.IsOpen) { _completion.Close(); return; }
@@ -1287,6 +1294,7 @@ public partial class Main : Node
             else if (_map?.IsOpen ?? false) _map.Close();
             else if (_deepTravel?.IsOpen ?? false) _deepTravel.Close();
             else if (_settings.IsOpen) _settings.Close();
+            else if (_changelog?.IsOpen ?? false) _changelog.Close();
             else if (_codex.IsOpen) _codex.Close();
             else if (_help.IsOpen) _help.Close();
             else if (_completion.IsOpen) _completion.Close();
