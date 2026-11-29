@@ -40,14 +40,17 @@ public static class OreVisuals
                 BuildInner(holder0, mat, new Random(StableHash(mat.Id) * 31 + variant), 1f, res0);
                 _templates[key] = tpl = (holder0, res0);
             }
-            var shape = (Node3D)tpl.node.Duplicate();
-            shape.Name = "Shape";
-            shape.Scale = Vector3.One * s;
+            // monta à mão apontando para as MESMAS malhas (Node.Duplicate copiava as malhas: ~800 MB a mais)
+            var shape = new Node3D { Name = "Shape", Scale = Vector3.One * s };
             parent.AddChild(shape);
             var map = new Dictionary<ShaderMaterial, ShaderMaterial>();
             foreach (var m in tpl.res.Materials) { var d = (ShaderMaterial)m.Duplicate(); d.SetShaderParameter("seed", (float)rng.NextDouble() * 50f); map[m] = d; r.Materials.Add(d); }
-            foreach (Node n in shape.GetChildren())
-                if (n is MeshInstance3D mi && mi.MaterialOverride is ShaderMaterial sm && map.TryGetValue(sm, out var own)) mi.MaterialOverride = own;
+            foreach (Node n in tpl.node.GetChildren())
+            {
+                if (n is not MeshInstance3D src) continue;
+                var useMat = src.MaterialOverride is ShaderMaterial sm && map.TryGetValue(sm, out var own) ? own : src.MaterialOverride;
+                shape.AddChild(new MeshInstance3D { Mesh = src.Mesh, MaterialOverride = useMat, Transform = src.Transform, CastShadow = src.CastShadow });
+            }
             r.Height = tpl.res.Height * s;
             r.Radius = tpl.res.Radius * s;
         }

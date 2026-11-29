@@ -172,6 +172,10 @@ public partial class Benchmark : Node
             if (n.IsPhysicsProcessing()) phys[k] = phys.GetValueOrDefault(k) + 1;
         }
         GD.Print($"[Bench] nós no total: {total}");
+        var types = new Dictionary<string, int>();
+        foreach (var n in All<Node>(GetTree().Root)) { string k = n.GetType().Name; types[k] = types.GetValueOrDefault(k) + 1; }
+        foreach (var kv in types.OrderByDescending(x => x.Value).Take(15)) GD.Print($"[Bench] tipo     {kv.Value,6}  {kv.Key}");
+        GD.Print($"[Bench] memória: estática {Performance.GetMonitor(Performance.Monitor.MemoryStatic) / 1048576:0} MB · objetos {Performance.GetMonitor(Performance.Monitor.ObjectCount):0} · recursos {Performance.GetMonitor(Performance.Monitor.ObjectResourceCount):0} · vídeo {Performance.GetMonitor(Performance.Monitor.RenderVideoMemUsed) / 1048576:0} MB (texturas {Performance.GetMonitor(Performance.Monitor.RenderTextureMemUsed) / 1048576:0}, buffers {Performance.GetMonitor(Performance.Monitor.RenderBufferMemUsed) / 1048576:0}) · .NET {System.GC.GetTotalMemory(false) / 1048576} MB");
         foreach (var kv in proc.OrderByDescending(x => x.Value).Take(25)) GD.Print($"[Bench] process  {kv.Value,6}  {kv.Key}");
         foreach (var kv in phys.OrderByDescending(x => x.Value).Take(15)) GD.Print($"[Bench] physics  {kv.Value,6}  {kv.Key}");
     }

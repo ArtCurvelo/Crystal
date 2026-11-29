@@ -71,6 +71,7 @@ public partial class TestRunner : Node
             });
             Run("Missões: prazo, multa e dívida", TestMissionDeadline);
             Run("Cavernas geradas em paralelo (mesmo mapa)", TestParallelLayouts);
+            Run("Depósitos compartilham malhas (memória)", TestOreMeshSharing);
             Run("Vila: encomendas do quadro", () =>
             {
                 Fresh(); GS.NewGame();
@@ -1820,6 +1821,21 @@ public partial class TestRunner : Node
         back.Sanitize();
         Check(back.Debt == 77 && back.Contracts[n].Accepted, "dívida e missão aceita ficam no save");
         GS.Data.Debt = 0;
+    }
+
+    void TestOreMeshSharing()
+    {
+        // depósitos do mesmo formato apontam para a MESMA malha (copiar as malhas gastava ~800 MB)
+        var m = GameData.Mat("quartz");
+        var a = new Node3D(); var b = new Node3D();
+        var ra = OreVisuals.Build(a, m, new Random(5), 1f);
+        var rb = OreVisuals.Build(b, m, new Random(5), 1.3f);
+        var ma = a.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>().Select(x => x.Mesh).ToList();
+        var mb = b.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>().Select(x => x.Mesh).ToList();
+        Check(ma.Count > 0 && ma.Count == mb.Count && ma.Zip(mb).All(p => ReferenceEquals(p.First, p.Second)), "mesmo formato compartilha as malhas");
+        Check(ra.Materials.Count > 0 && ra.Materials.Zip(rb.Materials).All(p => !ReferenceEquals(p.First, p.Second)), "cada depósito tem os próprios materiais (brilho de dano individual)");
+        Check(Mathf.IsEqualApprox(rb.Height, ra.Height * 1.3f), "altura acompanha o tamanho");
+        a.Free(); b.Free();
     }
 
     void TestParallelLayouts()

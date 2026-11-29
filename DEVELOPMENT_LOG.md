@@ -600,3 +600,14 @@ Pedido do diretor: formações gigantes e vários minérios; depois, "vê se a d
   - física nas Profundezas: 1,05 → 0,18 ms por quadro.
 - **Profundezas no OpenGL Baixa:** 11,1 → 16,6 FPS (soma com o glow desligado da rodada 1).
 - Benchmark: coletas de lixo (GC) e KB alocados por quadro; nenhuma coleta nas vistas medidas.
+
+## Correção de memória (v0.29.1 → v0.29.2)
+- O benchmark passou a medir memória e tipos de nó, e o log de carregamento a memória de cada etapa.
+- Achado: na v0.29.1 os depósitos ocupavam ~1 GB. O `Node.Duplicate()` usado para reaproveitar os formatos copiava as malhas.
+- Memória estática por versão:
+  - v0.29.0: 521 MB (vídeo 292 MB);
+  - v0.29.1: ~1260 MB;
+  - agora: 537 MB, com vídeo em 206 MB (−86 MB em relação à v0.29.0).
+- Agora cada depósito cria os próprios objetos de malha apontando para as malhas compartilhadas. Teste: mesmo formato = mesma malha; materiais próprios.
+- Tentativa descartada: fundir as partes numa malha com várias superfícies gastou mais memória (941 MB).
+- Visual dos depósitos conferido lado a lado (`--shots-deposits`): igual.
