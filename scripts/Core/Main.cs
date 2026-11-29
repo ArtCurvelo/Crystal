@@ -93,7 +93,14 @@ public partial class Main : Node
     {
         // teste automático de recuperação: simula o jogo caindo antes do menu neste renderizador
         if (args.Contains("--x-boot-crash=" + Rendering.RenderMethods.Current)) { OS.Kill(OS.GetProcessId()); return; }
+        _bootWorldStart = Time.GetTicksMsec();
         AddChild(new OreIcons { Name = "OreIcons" });
+        AddChild(new PerfReport
+        {
+            Name = "PerfReport",
+            Active = () => CurrentMode == Mode.Playing && !AnyModal() && !_fading && Player != null,
+            Place = () => PlayerInHouse ? "casa" : PlayerInTown ? "vila" : WorldBuilder.RegionAt(Player.GlobalPosition).NamePt,
+        });
         ShortcutIcon.Apply(); // atalhos antigos passam a mostrar o ícone novo (só no Windows exportado)
         var world3d = new Node3D { Name = "World3D" };
         world3d.ProcessMode = ProcessModeEnum.Pausable;
@@ -332,6 +339,7 @@ public partial class Main : Node
         return scale;
     }
 
+    ulong _bootWorldStart;
     async void Boot(string[] args)
     {
         // processo de teste de renderizador: mede a cena real e fecha (sem menu, sem atualizador)
@@ -342,6 +350,7 @@ public partial class Main : Node
                 OutPath = args.FirstOrDefault(a => a.StartsWith("--probe-out="))?.Substring("--probe-out=".Length) ?? "user://probe.json" });
             return;
         }
+        ulong tBoot = Time.GetTicksMsec();
         var loading = BuildLoadingOverlay();
         foreach (var r in World.RegionRoots) r.Visible = true;
         _menuCam.Current = true;
@@ -349,13 +358,17 @@ public partial class Main : Node
         _menuCam.GlobalPosition = new Vector3(0, 9f, 34f);
         _menuCam.LookAt(new Vector3(0, 2f, -150f), Vector3.Up);
         Effects.Instance?.Burst(new Vector3(0, 2, 10), Colors.White, 1f); // compila partículas
-        for (int i = 0; i < 5; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var frameMs = new System.Collections.Generic.List<ulong>();
+        for (int i = 0; i < 5; i++) { ulong f0 = Time.GetTicksMsec(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); frameMs.Add(Time.GetTicksMsec() - f0); }
+        GD.Print($"[Boot] Boot() começou em {tBoot} ms; 5 quadros de aquecimento: {string.Join(", ", frameMs)} ms");
         _menuCam.Far = 120f;
         ApplyLightQuality();
         Settings.Changed += ApplyLightQuality;
         loading.QueueFree();
         _booting = false;
         ShowMenu();
+        PerfReport.BootMs = Time.GetTicksMsec();
+        GD.Print($"[Boot] menu pronto {PerfReport.BootMs} ms depois de abrir o programa (mundo começou em {_bootWorldStart} ms)");
         Rendering.RenderBootstrap.MarkBootOk(this);
         _updater.CheckForUpdates();
 

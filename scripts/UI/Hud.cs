@@ -811,7 +811,7 @@ public partial class Hud : CanvasLayer
         UpdateHp();
         _fps.Visible = Settings.Data.ShowFps;
         if (_fps.Visible) UpdateFpsText(dt);
-        else if (_measuring) { RenderingServer.ViewportSetMeasureRenderTime(GetViewport().GetViewportRid(), false); _measuring = false; }
+        // (a medição continua ligada: o relatório de desempenho também usa)
 
         if (Player == null || !IsInstanceValid(Player)) return;
         // ressonância (só com ferramenta a laser)

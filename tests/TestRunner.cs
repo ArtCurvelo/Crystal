@@ -72,6 +72,7 @@ public partial class TestRunner : Node
             Run("Missões: prazo, multa e dívida", TestMissionDeadline);
             Run("Cavernas geradas em paralelo (mesmo mapa)", TestParallelLayouts);
             Run("Depósitos compartilham malhas (memória)", TestOreMeshSharing);
+            Run("Relatório de desempenho", TestPerfReport);
             Run("Vila: encomendas do quadro", () =>
             {
                 Fresh(); GS.NewGame();
@@ -1836,6 +1837,14 @@ public partial class TestRunner : Node
         Check(ra.Materials.Count > 0 && ra.Materials.Zip(rb.Materials).All(p => !ReferenceEquals(p.First, p.Second)), "cada depósito tem os próprios materiais (brilho de dano individual)");
         Check(Mathf.IsEqualApprox(rb.Height, ra.Height * 1.3f), "altura acompanha o tamanho");
         a.Free(); b.Free();
+    }
+
+    void TestPerfReport()
+    {
+        var r = new PerfReport();
+        string txt = r.Build();
+        Check(txt.Contains("relatório de desempenho") && txt.Contains("renderizador") && txt.Contains("placa de vídeo ms"), "relatório de desempenho monta o texto");
+        r.Free();
     }
 
     void TestParallelLayouts()

@@ -612,3 +612,15 @@ Pedido do diretor: formações gigantes e vários minérios; depois, "vê se a d
 - Tentativa descartada: fundir as partes numa malha com várias superfícies gastou mais memória (941 MB).
 - Visual dos depósitos conferido lado a lado (`--shots-deposits`): igual.
 - Marcador de objetivo: procura o depósito mais perto só na região atual (listas prontas por região). Picos a cada 0,4 s: 1,6–2,2 ms → 0,2–0,3 ms. Benchmark `--bench-prof` mostra o tempo por seção.
+
+## Relatório de desempenho automático
+- Sem medições reais da máquina do diretor, o jogo passa a gravar `user://relatorio_desempenho.txt` (Windows: `%APPDATA%\CrystalExcavator\relatorio_desempenho.txt`) a cada minuto de partida e ao fechar (`Core/PerfReport.cs`).
+- Conteúdo:
+  - placa, driver, processador, memória e sistema;
+  - renderizador, qualidade, escala 3D e limite de FPS;
+  - tempo de abertura (mundo e menu) e memória;
+  - por lugar (cada região, vila, casa): FPS médio, 1% piores, tempo de quadro, tempo de jogo (scripts, medido com marcadores de começo e fim do quadro), preparação do desenho e placa de vídeo.
+- Log de abertura: quando o mundo começa, quadros de aquecimento (compilação de shaders) e menu pronto. Aqui: menu em ~12 s (mundo ~4,4 s, aquecimento ~4 s com a placa simulada).
+- Tentativas sem ganho, descartadas:
+  - vértices do terreno em paralelo: o tempo está na criação das malhas e da colisão;
+  - desligar efeitos da Média no Forward+: 6–11% cada aqui, sem como saber numa RTX.

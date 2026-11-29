@@ -251,6 +251,7 @@ public partial class WorldBuilder : Node3D
         GD.Print("[World] dentro das regiões (ms): " + string.Join(" · ", _buildTimes.Select(kv => $"{kv.Key} {kv.Value / 1000}")));
         GD.Print("[World] memória por etapa (MB): " + string.Join(" · ", _buildMem.Select(kv => $"{kv.Key} {kv.Value / 1048576:0}")) + $" · total {Performance.GetMonitor(Performance.Monitor.MemoryStatic) / 1048576:0}");
         GD.Print($"[World] visual dos depósitos: {Mining.OreVisuals.BuildUsec / 1000} ms em {Mining.OreVisuals.BuildCount}");
+        PerfReport.WorldMs = Time.GetTicksMsec() - t0;
         GD.Print($"[World] Mundo construído em {Time.GetTicksMsec() - t0} ms ({Crystals.Count} cristais)");
     }
 

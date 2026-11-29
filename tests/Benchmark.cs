@@ -147,6 +147,11 @@ public partial class Benchmark : Node
         if (args.Contains("--x-noprocess-regions"))
             for (int i = 1; i < Main.World.RegionRoots.Count; i++) Main.World.RegionRoots[i].ProcessMode = ProcessModeEnum.Disabled;
         if (args.Contains("--x-noenemies") && Main.World.Enemies != null) Main.World.Enemies.ProcessMode = ProcessModeEnum.Disabled;
+        if (args.Contains("--x-nossao")) foreach (var n in All<WorldEnvironment>(root)) n.Environment.SsaoEnabled = false;
+        if (args.Contains("--x-nossr")) foreach (var n in All<WorldEnvironment>(root)) n.Environment.SsrEnabled = false;
+        if (args.Contains("--x-nossil")) foreach (var n in All<WorldEnvironment>(root)) n.Environment.SsilEnabled = false;
+        if (args.Contains("--x-novolfog")) foreach (var n in All<WorldEnvironment>(root)) n.Environment.VolumetricFogEnabled = false;
+        if (args.Contains("--x-noshadows")) foreach (var n in All<Light3D>(root)) n.ShadowEnabled = false;
         if (args.Contains("--x-noglow"))
             foreach (var n in All<WorldEnvironment>(root)) n.Environment.GlowEnabled = false;
         if (args.Contains("--x-glowcheap"))
