@@ -725,3 +725,12 @@ Pedido do diretor: formações gigantes e vários minérios; depois, "vê se a d
   - para esvaziar o baú, o convidado pede ao anfitrião (`StashRequest`), que tira os fragmentos e manda para a mochila dele (`StashGive`). Assim nada é duplicado.
 - **Limitação:** a rebelião goblin só acontece quando o anfitrião entra na região, e os convidados não veem os comparsas.
 - Teste de rede: 51 verificações (21 do anfitrião e 30 do convidado) — todas passam.
+
+## 30/11/2026 — Multiplayer: cenas da história (v0.36.0)
+- A etapa da história já era do grupo (maior valor). Agora as **cenas** também são: quem dispara uma cena chama `Net.StoryBeat(id)`, e o anfitrião repassa o id para os outros usando o nome que ele conhece.
+  - Cenas: `intro`, `mold`, `bram_seed`, `gate_mold`, `key`, `gate_open`, `corvo_intro`, `corvo_defeated` e `ending`.
+- Quem recebe põe a cena numa fila (`Main.QueueBeat`), e ela passa quando o jogador está livre (`ProcessBeats`): sem janela aberta, fora de transição e fora das Profundezas (as cenas do Corvo passam lá).
+  - `PlayBeat` mostra a mesma conversa, HQ ou aviso, mas sem mexer na etapa, que chega pela rede.
+- `OnStoryChanged`: o portão abre e a Semente aparece quando a etapa vem de um amigo.
+  - No início da partida, `SealedGate.SyncToStory` e `Town.SyncSeed` acertam os dois com o save. Antes eles só liam a etapa ao montar o mundo, na abertura do jogo.
+- Teste de rede: 57 verificações (24 do anfitrião e 33 do convidado). O anfitrião abre o portão e a cena passa no convidado; o convidado leva o molde e a conversa com o Bram aparece no anfitrião.

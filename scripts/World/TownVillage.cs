@@ -215,6 +215,8 @@ public partial class Town
     }
 
     public void SeedPlanted() { if (_seedGlow != null) _seedGlow.Visible = true; }
+    /// <summary>A Semente aparece no monumento se a história já chegou ao fim.</summary>
+    public void SyncSeed() { if (_seedGlow != null) _seedGlow.Visible = (GameState.Instance?.Data.StoryStage ?? 0) >= StoryData.Freed; }
 
     /// <summary>Barraco torto do Velho Bram atrás da oficina do ferreiro (frente para o sul).</summary>
     void BramShack(Vector3 p)

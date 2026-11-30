@@ -592,6 +592,10 @@ public partial class Main : Node
         Events.ResetAll();
         Buildings.Rebuild();
         World.Town?.SetupSolo(gs.Data.Look?.Name ?? "", gs.Data.Facade);
+        World.SealedGate?.SyncToStory();
+        World.Town?.SyncSeed();
+        _beats.Clear();
+        if (!_storyHooked) { _storyHooked = true; gs.StoryChanged += OnStoryChanged; }
         foreach (var camp in World.GoblinCamps) camp.SyncState();
         if (Player == null)
         {
@@ -982,6 +986,89 @@ public partial class Main : Node
     }
     System.Action _flashbackThen;
 
+    // ----------------------------------------------------------------- história no multijogador
+    bool _storyHooked;
+    readonly System.Collections.Generic.Queue<(string beat, string who)> _beats = new();
+    public int BeatsPlayed { get; private set; }
+    public int PendingBeats => _beats.Count;
+
+    /// <summary>Etapa da história mudou (aqui ou vinda de um amigo): portão e Semente acompanham.</summary>
+    void OnStoryChanged()
+    {
+        var gs = GameState.Instance;
+        if (gs.Data.StoryStage >= StoryData.GateOpen) World.SealedGate?.Open();
+        if (gs.Data.StoryStage >= StoryData.Freed) World.Town?.SeedPlanted();
+    }
+
+    /// <summary>Um amigo viveu uma cena da história: entra na fila para passar aqui também.</summary>
+    public void QueueBeat(string beat, string who) => _beats.Enqueue((beat, who));
+
+    /// <summary>Passa a próxima cena da fila quando este jogador está livre (sem janela, fora de transição e fora das Profundezas, menos as do Corvo).</summary>
+    void ProcessBeats()
+    {
+        if (_beats.Count == 0 || CurrentMode != Mode.Playing || AnyModal() || _fading || StoryPlaying || Player == null) return;
+        var (beat, who) = _beats.Peek();
+        bool deep = !PlayerInTown && WorldBuilder.RegionAt(Player.GlobalPosition).Deep;
+        if (deep && !beat.StartsWith("corvo")) return;
+        _beats.Dequeue();
+        PlayBeat(beat, who);
+    }
+
+    /// <summary>Cena vista por quem não a disparou (a etapa da história já chega sozinha pela rede).</summary>
+    void PlayBeat(string beat, string who)
+    {
+        var gs = GameState.Instance;
+        BeatsPlayed++;
+        gs.Notify(Loc.T("História"), Loc.F("Cena com {0}: vocês assistem juntos.", who), NotifyKind.Info);
+        bool cathedral = gs.IsUnlocked("cathedral");
+        switch (beat)
+        {
+            case "intro":
+                Say(StoryData.Intro1, () => Flashback(() => Say(cathedral ? StoryData.Intro2 : StoryData.Intro2.Concat(StoryData.NeedCathedral).ToArray())));
+                break;
+            case "mold": Say(StoryData.Mold); break;
+            case "bram_seed": Say(StoryData.BramSeed); break;
+            case "gate_mold":
+                Hud.ShowBigMessage(Loc.T("MOLDE DO SELO"));
+                gs.Notify("Molde do selo", Loc.F("{0} apertou a cera no selo do Mestre. Levem o molde ao Velho Bram, na vila.", who), NotifyKind.Unlock);
+                break;
+            case "key":
+                gs.Notify("Chave falsa", Loc.F("{0} forjou a chave falsa. O portão da Catedral pode ser aberto.", who), NotifyKind.Unlock);
+                break;
+            case "gate_open":
+                World.SealedGate?.Open();
+                AudioManager.Instance?.Play("unlock", -2f);
+                Hud.ShowBigMessage(Loc.T("O PORTÃO SE ABRIU"));
+                gs.Notify("As Profundezas Proibidas", Loc.F("{0} abriu o portão. Seis lugares, um pior que o outro... e o Mestre Corvo no último.", who), NotifyKind.Unlock);
+                break;
+            case "corvo_intro":
+                Hud.ShowBigMessage(Loc.T("MESTRE CORVO"));
+                Say(StoryData.CorvoIntro, () => { if (gs.HasWeapon && WorldBuilder.RegionAt(Player.GlobalPosition).Deep) Player.SetWeaponMode(true); });
+                break;
+            case "corvo_defeated":
+                Hud.ShowBigMessage(Loc.T("A SEMENTE DO POVO LÚMEN"));
+                gs.Notify("Mestre Corvo derrotado!", Loc.T("O grupo pegou a Semente do Povo Lúmen. Levem-na ao Velho Bram, na vila."), NotifyKind.Unlock);
+                Say(StoryData.CorvoDefeated);
+                break;
+            case "ending":
+                BeginStory();
+                if (_flashback == null)
+                {
+                    _flashback = new IntroComic { Name = "Flashback" };
+                    AddChild(_flashback);
+                    _flashback.Finished += () => { var t = _flashbackThen; _flashbackThen = null; t?.Invoke(); EndStory(); };
+                }
+                _flashbackThen = () =>
+                {
+                    World.Town?.SeedPlanted();
+                    Hud.ShowBigMessage(Loc.T("LIVRE!"));
+                    gs.Notify("Fim · A mina é de quem cava", Loc.T("A Guilda caiu. Sem a taxa dela, tudo vende 25% mais caro. O jogo continua: termine a Coleção, os diários e as Profundezas."), NotifyKind.Unlock);
+                };
+                _flashback.Play("end_", StoryData.Ending);
+                break;
+        }
+    }
+
     /// <summary>Conversa com o Velho Bram conforme a etapa do ato 2.</summary>
     void Talk(string who)
     {
@@ -994,12 +1081,14 @@ public partial class Main : Node
                 Say(new[] { new Line("bram", StoryData.Grumbles[gs.Data.Day % StoryData.Grumbles.Length]) });
                 break;
             case StoryData.BramCalls:
+                Net?.StoryBeat("intro");
                 Say(StoryData.Intro1, () => Flashback(() => Say(cathedral ? StoryData.Intro2 : StoryData.Intro2.Concat(StoryData.NeedCathedral).ToArray(), () => gs.SetStory(StoryData.FindGate))));
                 break;
             case StoryData.FindGate:
                 Say(cathedral ? StoryData.RemindGate : StoryData.NeedCathedral);
                 break;
             case StoryData.BringMold:
+                Net?.StoryBeat("mold");
                 Say(StoryData.Mold, () => gs.SetStory(StoryData.ForgeKey));
                 break;
             case StoryData.ForgeKey:
@@ -1009,6 +1098,7 @@ public partial class Main : Node
                 Say(StoryData.KeyReady);
                 break;
             case StoryData.SeedFound:
+                Net?.StoryBeat("bram_seed");
                 Say(StoryData.BramSeed, () => gs.SetStory(StoryData.PlantSeed));
                 break;
             case StoryData.PlantSeed:
@@ -1054,6 +1144,7 @@ public partial class Main : Node
         if (!boss.Dormant || StoryPlaying || AnyModal() || _fading) return;
         if (Player.GlobalPosition.DistanceTo(World.BossArena) > World.BossArenaRadius + 3f) return;
         Hud.ShowBigMessage(Loc.T("MESTRE CORVO"));
+        Net?.StoryBeat("corvo_intro");
         Say(StoryData.CorvoIntro, () => { boss.Dormant = false; Net?.BossAwake(); if (gs.HasWeapon) Player.SetWeaponMode(true); });
     }
 
@@ -1061,6 +1152,7 @@ public partial class Main : Node
     {
         var gs = GameState.Instance;
         gs.SetStory(StoryData.SeedFound);
+        Net?.StoryBeat("corvo_defeated");
         Hud.ShowBigMessage(Loc.T("A SEMENTE DO POVO LÚMEN"));
         gs.Notify("Mestre Corvo derrotado!", Loc.T("Você pegou a Semente do Povo Lúmen. Leve-a ao Velho Bram, na vila."), NotifyKind.Unlock);
         GetTree().CreateTimer(1.6f).Timeout += () => { if (CurrentMode == Mode.Playing && !StoryPlaying) Say(StoryData.CorvoDefeated); };
@@ -1078,6 +1170,7 @@ public partial class Main : Node
             AddChild(_flashback);
             _flashback.Finished += () => { var t = _flashbackThen; _flashbackThen = null; t?.Invoke(); EndStory(); };
         }
+        Net?.StoryBeat("ending");
         _flashbackThen = () =>
         {
             gs.SetStory(StoryData.Freed);
@@ -1130,11 +1223,13 @@ public partial class Main : Node
         switch (gs.Story)
         {
             case StoryData.FindGate:
+                Net?.StoryBeat("gate_mold");
                 gs.SetStory(StoryData.BringMold);
                 Hud.ShowBigMessage(Loc.T("MOLDE DO SELO"));
                 gs.Notify("Molde do selo", Loc.T("Você apertou a cera no selo do Mestre. Leve o molde ao Velho Bram, na vila."), NotifyKind.Unlock);
                 break;
             case StoryData.OpenGate:
+                Net?.StoryBeat("gate_open");
                 gs.SetStory(StoryData.GateOpen);
                 World.SealedGate?.Open();
                 AudioManager.Instance?.Play("unlock", -2f);
@@ -1395,6 +1490,7 @@ public partial class Main : Node
     {
         if (World == null) return;
         if (_booting) return;
+        ProcessBeats();
         if (CurrentMode == Mode.Menu)
         {
             _menuT += (float)delta * 0.08f;

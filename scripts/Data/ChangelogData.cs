@@ -13,6 +13,12 @@ public static class ChangelogData
 {
     public static readonly List<ChangelogEntry> All = new()
     {
+        new("0.36.0", "30/11/2026", "A história é do grupo", new[]
+        {
+            "No multijogador, quando alguém vive uma cena da história (conversas com o Velho Bram, o Mestre Corvo, as HQs), os amigos assistem a mesma cena.",
+            "A cena espera você terminar o que está fazendo; nas Profundezas, só as do Corvo passam na hora.",
+            "Portão da Catedral e Semente no monumento aparecem para todos quando alguém do grupo chega lá.",
+        }),
         new("0.35.0", "30/11/2026", "Goblins e construções do grupo", new[]
         {
             "No multijogador, postes, esteiras, funis, cordas, drones e robôs são do grupo: o que um constrói ou desmonta aparece para todos e fica no jogo salvo do anfitrião.",

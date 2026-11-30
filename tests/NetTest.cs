@@ -116,6 +116,12 @@ public partial class NetTest : Node
         gs.GoblinMined(gid, k.Material, 5);
         Check(await Until(() => gs.GoblinStashCount(gid) == 0, 30), "convidado pegou o que estava no baú do goblin");
         Check(await Until(() => !gs.Data.Buildings.Any(b => b.Id >= 100000), 30), "convidado desmontou o poste: sumiu aqui também");
+        // história: o anfitrião abre o portão (cena vai para o convidado); o convidado leva o molde ao Bram (cena volta para cá)
+        Main.Net.StoryBeat("gate_open");
+        gs.SetStory(StoryData.GateOpen);
+        Check(Main.World.SealedGate.Opening, "portão aberto aqui");
+        Check(await Until(() => Main.BeatsPlayed >= 1, 40), "cena vivida pelo convidado passou aqui também");
+        Check(Main.StoryPlaying, "a conversa do convidado com o Bram está na tela daqui");
         // espera o convidado terminar
         await Until(() => Main.Net.Remotes.Count == 0, 40);
         Check(await Until(() => string.IsNullOrEmpty(town.Lots[1].Owner), 5), "convidado saiu: o lote dele fica vago");
@@ -185,6 +191,12 @@ public partial class NetTest : Node
         Check(await Until(() => gs.GoblinStashCount(gid) == 0, 20), "baú vazio aqui também");
         Main.Buildings.Demolish(myPost.Id);
         Check(gs.Building(myPost.Id) == null, "desmontou o próprio poste");
+        // história
+        Main.Player.GlobalPosition = Main.World.SpawnPoint + new Vector3(0, 0.5f, 0);
+        Check(await Until(() => Main.Net.StoryBeatsReceived >= 1, 40), "recebeu a cena do anfitrião");
+        Check(await Until(() => Main.BeatsPlayed >= 1, 20), "a cena do portão passou aqui");
+        Check(await Until(() => gs.Data.StoryStage >= StoryData.GateOpen && Main.World.SealedGate.Opening, 20), "portão aberto pelo anfitrião está aberto aqui");
+        Main.Net.StoryBeat("mold");
         await ToSignal(GetTree().CreateTimer(4.0), Timer.SignalName.Timeout);
     }
 }

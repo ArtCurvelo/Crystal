@@ -896,6 +896,34 @@ public partial class NetManager : Node
     [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
     void Damaged(float amount, Vector3 from) => Main?.Player?.TakeDamage(amount, from);
 
+    // =================================================================== cenas da história
+    public int StoryBeatsReceived { get; private set; }
+
+    /// <summary>Este jogador viveu uma cena da história: os amigos assistem a mesma cena (quando estiverem livres).</summary>
+    public void StoryBeat(string beat)
+    {
+        if (_peer == null || !(IsHost || _welcomed)) return;
+        string me = MyAppearance().Name;
+        if (string.IsNullOrWhiteSpace(me)) me = Loc.T("Escavador");
+        if (IsHost) Rpc(MethodName.StoryBeatRpc, beat, me); else RpcId(1, MethodName.StoryBeatRpc, beat, me);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void StoryBeatRpc(string beat, string who)
+    {
+        int sender = Multiplayer.GetRemoteSenderId();
+        if (!IsHost && sender != 1) return;
+        if (IsHost)
+        {
+            // o nome vem de quem o anfitrião conhece (não do que o convidado diz)
+            if (_remotes.TryGetValue(sender, out var r)) who = r.PlayerName;
+            foreach (var other in _info.Keys) if (other != sender) RpcId(other, MethodName.StoryBeatRpc, beat, who);
+        }
+        if (!_welcomed && !IsHost) return;
+        StoryBeatsReceived++;
+        Main?.QueueBeat(beat, who);
+    }
+
     /// <summary>Convidado terminou a conversa de chegada do chefão: acorda o Corvo no anfitrião.</summary>
     public void BossAwake()
     {

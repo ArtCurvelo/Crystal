@@ -94,7 +94,17 @@ public partial class SealedGate : StationBase
 
     /// <summary>Abre as portas (animação de 2,5 s).</summary>
     public void Open() => _openTarget = 1f;
+
+    /// <summary>Acerta o portão com a etapa da história do jogo carregado (sem animação).</summary>
+    public void SyncToStory()
+    {
+        bool open = (GameState.Instance?.Data.StoryStage ?? 0) >= StoryData.GateOpen;
+        _open = _openTarget = open ? 1f : 0f;
+        Apply();
+    }
     public bool IsOpen => _open >= 0.99f;
+    /// <summary>Já recebeu a ordem de abrir (a animação roda quando o portão estiver à vista).</summary>
+    public bool Opening => _openTarget > 0.5f;
 
     public override void _Process(double delta)
     {

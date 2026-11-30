@@ -92,7 +92,7 @@ public partial class ForgeScreen : ModalScreen
             var kline = UiTheme.Label(CostLine(new[] { new ForgeCost(StoryData.KeyOre1, StoryData.KeyOre1Amount), new ForgeCost(StoryData.KeyOre2, StoryData.KeyOre2Amount) }, gs.KeyFee, out bool kok), 14, kok ? UiTheme.Success : UiTheme.Muted);
             kline.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             kv.AddChild(kline);
-            var kb = UiTheme.Button("Forjar escondido", () => { if (GameState.Instance.TryForgeKey()) Audio.AudioManager.Instance?.Play("unlock", -4f); }, 170, 18);
+            var kb = UiTheme.Button("Forjar escondido", () => { if (GameState.Instance.TryForgeKey()) { Audio.AudioManager.Instance?.Play("unlock", -4f); NetManager.Instance?.StoryBeat("key"); } }, 170, 18);
             kb.Disabled = !gs.CanForgeKey;
             kb.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
             kb.SetMeta("key", 1);

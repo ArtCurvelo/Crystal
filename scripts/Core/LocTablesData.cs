@@ -436,6 +436,13 @@ public static partial class LocTables
         list.Add(("Mude o visual do seu escavador.", "Change your excavator's look.", "Cambia el aspecto de tu excavador."));
         list.Add(("Visual do personagem", "Character look", "Aspecto del personaje"));
         list.Add(("Visual salvo", "Look saved", "Aspecto guardado"));
+        list.Add(("História", "Story", "Historia"));
+        list.Add(("Cena com {0}: vocês assistem juntos.", "Scene with {0}: you watch it together.", "Escena con {0}: la ven juntos."));
+        list.Add(("{0} apertou a cera no selo do Mestre. Levem o molde ao Velho Bram, na vila.", "{0} pressed the wax into the Master's seal. Take the mold to Old Bram in the village.", "{0} apretó la cera en el sello del Maestro. Lleven el molde al Viejo Bram, en la aldea."));
+        list.Add(("Chave falsa", "Fake key", "Llave falsa"));
+        list.Add(("{0} forjou a chave falsa. O portão da Catedral pode ser aberto.", "{0} forged the fake key. The Cathedral gate can be opened.", "{0} forjó la llave falsa. Ya se puede abrir el portón de la Catedral."));
+        list.Add(("{0} abriu o portão. Seis lugares, um pior que o outro... e o Mestre Corvo no último.", "{0} opened the gate. Six places, each worse than the last... and Master Corvo in the final one.", "{0} abrió el portón. Seis lugares, cada uno peor que el anterior... y el Maestro Corvo en el último."));
+        list.Add(("O grupo pegou a Semente do Povo Lúmen. Levem-na ao Velho Bram, na vila.", "The group took the Seed of the Lumen People. Take it to Old Bram in the village.", "El grupo tomó la Semilla del Pueblo Lumen. Llévenla al Viejo Bram, en la aldea."));
         list.Add(("Sua casa", "Your house", "Tu casa"));
         list.Add(("Casa de {0}", "{0}\'s house", "Casa de {0}"));
         list.Add(("Lote vago", "Empty lot", "Terreno libre"));
