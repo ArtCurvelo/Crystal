@@ -29,6 +29,7 @@ A direção de arte segue as imagens conceituais do diretor: HUD sci-fi chanfrad
 - **Eventos por região**: Eco Luminoso, Maré Gélida, Surto do Núcleo e Maré Luminosa.
 - **Vila dos Ferreiros** (`World/Town.cs`): fim do elevador da mina; casa do jogador, ferreiro (vende minérios e ferramentas) e Quadro de Encomendas (3 pedidos por dia, `GameState.EnsureContracts`, `UI/MissionScreen.cs`). Próximas etapas do plano: forja (criar equipamentos com minérios), níveis mais fundos com inimigos pelo elevador, história e calibrar a duração para 4–6 h.
 - **Forja** (`Data/GearData.cs`, `UI/ForgeScreen.cs`, bigorna `ForgeAnvil` na vila): capacete/luvas/botas/bolsa em 6 níveis com minérios de cada região + taxa; conserto de ferramentas. Zera ao renascer.
+- **Multiplayer co-op (em andamento)**: plano e decisões no DEVELOPMENT_LOG ("Multiplayer co-op"). Etapa 1 pronta: personagem personalizável (`UI/CharacterScreen.cs`, `SaveData.Look`). Próxima: rede por IP.
 - **Jornal de atualizações** (`Data/ChangelogData.cs`, botão Novidades no menu): toda publicação precisa da entrada da versão nova (o `publish_update.sh` confere).
 - **Missões com prazo** (`GameState.TryAccept/FailActiveContract`, `UI/MissionScreen.cs`): uma missão aceita por vez, marcada na mina; não entregou até dormir → multa (metade da recompensa) e o que faltar vira dívida (`SaveData.Debt`).
 - **Mapa (M)** (`Core/ExploreMap.cs`, `UI/MapScreen.cs`): planta de cada região só com as partes já vistas (névoa em quadrados de 4 m, salva em `SaveData.Explored`).

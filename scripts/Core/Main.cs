@@ -220,6 +220,14 @@ public partial class Main : Node
         _map.Closed += () => { GetTree().Paused = false; ReturnToGameplay(); };
         AddChild(_map);
         _home = new HomeScreen { OnSleep = () => { _home.CloseSilently(); SleepAtHome(); } };
+        _character = new CharacterScreen();
+        AddChild(_character);
+        _home.OnCharacter = () => _character.Edit(GameState.Instance.Data.Look, false, look =>
+        {
+            GameState.Instance.Data.Look = look;
+            GameState.Instance.SaveGame(true);
+            GameState.Instance.Notify("Visual salvo", string.IsNullOrEmpty(look.Name) ? "" : look.Name, NotifyKind.Success);
+        });
         _home.Closed += ReturnToGameplay;
         AddChild(_home);
         _fade = new CanvasLayer { Layer = 60 };
@@ -536,7 +544,16 @@ public partial class Main : Node
         {
             _intro = new IntroComic { Name = "IntroComic" };
             AddChild(_intro);
-            _intro.Finished += () => StartGame(false);
+            _intro.Finished += () =>
+            {
+                // depois da HQ: cria o escavador; o jogo começa ao confirmar
+                _character.Edit(new Appearance(), true, look =>
+                {
+                    StartGame(false);
+                    GameState.Instance.Data.Look = look;
+                    GameState.Instance.SaveGame(true);
+                });
+            };
         }
         if (_intro.IsPlaying) return;
         _menu.Hide();
@@ -891,6 +908,8 @@ public partial class Main : Node
     ForgeScreen _forge;
     DiaryScreen _diary;
     ChangelogScreen _changelog;
+    CharacterScreen _character;
+    public CharacterScreen CharacterForTests => _character;
     MapScreen _map;
     DialogueScreen _dialogue;
     IntroComic _flashback;
@@ -1212,13 +1231,13 @@ public partial class Main : Node
     /// <summary>Fecha qualquer janela e volta ao jogo (usado pelo tour de capturas).</summary>
     public void CloseAllForTour()
     {
-        foreach (var sc in new ModalScreen[] { _debug, _goblin, _choice, _missions, _forge, _diary, _map, _changelog, _deepTravel, _home, _shop, _sell, _pause, _settings, _confirm, _codex, _help, _completion, _updateScreen, _backups })
+        foreach (var sc in new ModalScreen[] { _debug, _goblin, _choice, _missions, _forge, _diary, _map, _changelog, _character, _deepTravel, _home, _shop, _sell, _pause, _settings, _confirm, _codex, _help, _completion, _updateScreen, _backups })
             sc?.CloseSilently();
         GetTree().Paused = false;
         if (Player != null) Player.InputEnabled = true;
     }
 
-    bool AnyModal() => (_choice?.IsOpen ?? false) || (_missions?.IsOpen ?? false) || (_forge?.IsOpen ?? false) || (_diary?.IsOpen ?? false) || (_map?.IsOpen ?? false) || (_changelog?.IsOpen ?? false) || (_deepTravel?.IsOpen ?? false) || StoryPlaying || _home.IsOpen || _shop.IsOpen || _sell.IsOpen || _pause.IsOpen || _settings.IsOpen || _confirm.IsOpen || _codex.IsOpen || _help.IsOpen || _completion.IsOpen || _updateScreen.IsOpen || _backups.IsOpen || (_debug?.IsOpen ?? false) || (_goblin?.IsOpen ?? false);
+    bool AnyModal() => (_choice?.IsOpen ?? false) || (_missions?.IsOpen ?? false) || (_forge?.IsOpen ?? false) || (_diary?.IsOpen ?? false) || (_map?.IsOpen ?? false) || (_changelog?.IsOpen ?? false) || (_character?.IsOpen ?? false) || (_deepTravel?.IsOpen ?? false) || StoryPlaying || _home.IsOpen || _shop.IsOpen || _sell.IsOpen || _pause.IsOpen || _settings.IsOpen || _confirm.IsOpen || _codex.IsOpen || _help.IsOpen || _completion.IsOpen || _updateScreen.IsOpen || _backups.IsOpen || (_debug?.IsOpen ?? false) || (_goblin?.IsOpen ?? false);
 
     public override void _Input(InputEvent e) => InputHints.Observe(e);
 
@@ -1258,6 +1277,7 @@ public partial class Main : Node
         {
             GetViewport().SetInputAsHandled();
             if (_debug.IsOpen) { _debug.Close(); return; }
+            if (_character?.IsOpen ?? false) { _character.Cancel(); return; }
             if (_goblin.IsOpen) { _goblin.Close(); return; }
             if (_confirm.IsOpen) { _confirm.Close(); return; }
             if (_choice.IsOpen) { _choice.Decline(); return; }
@@ -1284,6 +1304,7 @@ public partial class Main : Node
         {
             GetViewport().SetInputAsHandled();
             if (_debug.IsOpen) _debug.Close();
+            else if (_character?.IsOpen ?? false) _character.Cancel();
             else if (_goblin.IsOpen) _goblin.Close();
             else if (_confirm.IsOpen) _confirm.Close();
             else if (_choice.IsOpen) _choice.Decline();

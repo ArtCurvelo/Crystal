@@ -13,6 +13,12 @@ public static class ChangelogData
 {
     public static readonly List<ChangelogEntry> All = new()
     {
+        new("0.31.0", "30/11/2026", "Crie o seu escavador", new[]
+        {
+            "Ao começar um jogo novo você cria o seu personagem: nome, pele, cabelo, barba, roupas, chapéu ou capacete, altura e porte.",
+            "Dá para mudar o visual quando quiser pelo painel da casa (Visual do personagem).",
+            "Primeira etapa do multiplayer: é o visual que os seus amigos vão ver.",
+        }),
         new("0.30.0", "29/11/2026", "Jornal de atualizações", new[]
         {
             "Botão Novidades no canto inferior direito do menu: mostra o que mudou em cada versão.",

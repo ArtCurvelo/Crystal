@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using CrystalExcavator.Data;
@@ -34,6 +35,8 @@ public sealed class SaveData
     public Dictionary<string, int> Gear { get; set; } = new();
     /// <summary>Diários de outros escravos já encontrados na mina (ficam ao renascer).</summary>
     public List<string> Diaries { get; set; } = new();
+    /// <summary>Visual do personagem (tela de criação no jogo novo e no painel da casa).</summary>
+    public Appearance Look { get; set; } = new();
     /// <summary>Mapa: partes de cada região já vistas (id da região → bits em base64, ver ExploreMap). Fica ao renascer.</summary>
     public Dictionary<string, string> Explored { get; set; } = new();
     /// <summary>Etapa do ato 2 ("A Chave Falsa", ver StoryData). Fica ao renascer.</summary>
@@ -120,6 +123,8 @@ public sealed class SaveData
         Guardians = (Guardians ?? new()).Where(g => GameData.Regions.Any(r => r.Deep && r.Id == g)).Distinct().ToList();
         Diaries = (Diaries ?? new()).Where(d => DiaryData.Of(d) != null).Distinct().ToList();
         if (Debt < 0) Debt = 0;
+        Look ??= new Appearance();
+        Look.Sanitize();
         // uma missão aceita por vez
         bool seen = false;
         foreach (var c in Contracts ?? new())
@@ -302,4 +307,38 @@ public class ContractSave
     public bool Accepted { get; set; }
     /// <summary>Prazo estourado: a Guilda cobrou a multa (a vaga é trocada no dia seguinte).</summary>
     public bool Failed { get; set; }
+}
+
+/// <summary>Visual do personagem (índices nas paletas de World.Look). Cada jogador do co-op terá o seu.</summary>
+public class Appearance
+{
+    public string Name { get; set; } = "";
+    public int Skin { get; set; } = 1;
+    public int HairStyle { get; set; }
+    public int HairColor { get; set; } = 1;
+    public bool Beard { get; set; }
+    public int Shirt { get; set; } = 1;
+    public int Pants { get; set; } = 1;
+    public int Accent { get; set; } = 3;
+    public int Hat { get; set; } = 4;
+    public int Helmet { get; set; }
+    public bool Vest { get; set; }
+    public bool Apron { get; set; }
+    public bool Skirt { get; set; }
+    /// <summary>0 baixo, 1 médio, 2 alto.</summary>
+    public int Height { get; set; } = 1;
+    /// <summary>0 magro, 1 médio, 2 forte.</summary>
+    public int Build { get; set; } = 1;
+
+    public Appearance Clone() => (Appearance)MemberwiseClone();
+
+    public void Sanitize()
+    {
+        Name = (Name ?? "").Trim();
+        if (Name.Length > 20) Name = Name.Substring(0, 20);
+        Height = Math.Clamp(Height, 0, 2);
+        Build = Math.Clamp(Build, 0, 2);
+        Hat = Math.Clamp(Hat, 0, 4);
+        HairStyle = Math.Clamp(HairStyle, 0, 4);
+    }
 }

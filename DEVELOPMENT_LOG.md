@@ -641,3 +641,22 @@ Pedido do diretor: formações gigantes e vários minérios; depois, "vê se a d
 - A tela "nova versão disponível" não mostra mais as notas: só a versão instalada e a nova, e avisa que o que mudou aparece no botão NOVIDADES depois de atualizar.
 - **Regra nova de publicação:** `publish_update.sh` cancela se não existir a entrada da versão nova em `ChangelogData.cs`. Teste: entradas ordenadas, sem repetição, versão instalada coberta.
 - Os textos do jornal estão em português (em inglês/espanhol aparecem em português até ganharem tradução).
+
+## Multiplayer co-op — plano e Etapa 1 (personagem)
+- Pedido do diretor: salas para até 4 amigos jogarem juntos no save de quem hospeda. Criar partida no menu; vila com até 4 casas (uma por jogador); personalização do personagem e da casa.
+- Decisões do diretor:
+  - conexão por IP primeiro (Steam depois, quando houver App ID);
+  - compartilhados: dinheiro, regiões desbloqueadas e história;
+  - de cada jogador: mochila, melhorias da mina e árvore de habilidades;
+  - disputa: placar do dia, sem competição pesada.
+- Etapas:
+  1. personagem personalizável;
+  2. rede por IP (host autoritativo) com jogadores, cristais, fragmentos e dinheiro sincronizados;
+  3. 4 casas e personalização da casa;
+  4. Steam (sala, convite e rede da Steam);
+  5. equilíbrio para grupo e placar do dia.
+- **Etapa 1 feita:**
+  - `UI/CharacterScreen.cs`: prévia 3D girando, nome, pele, 5 cabelos com cor, barba, camisa, calça, detalhes, colete, avental, saia, 5 chapéus (incluindo capacete de minerador com 8 cores), altura e porte, botão Aleatório;
+  - abre depois da HQ do jogo novo (não dá para pular) e pelo botão "Visual do personagem" no painel da casa;
+  - `SaveData.Look` (`Appearance`) com saneamento; saves antigos ganham o visual padrão;
+  - `Look.From` monta o boneco (`Humanoid`) com o visual escolhido; capacete de minerador novo no `Humanoid`.

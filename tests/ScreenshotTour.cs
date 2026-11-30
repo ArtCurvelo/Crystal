@@ -31,6 +31,21 @@ public partial class ScreenshotTour : Node
         Settings.Apply(GetTree());
         await Wait(1.5f);
         await Shot("01_menu");
+        if (System.Linq.Enumerable.Contains(OS.GetCmdlineUserArgs(), "--shots-character"))
+        {
+            Main.CharacterForTests.Edit(new Appearance(), true, _ => { });
+            await Wait(0.8f);
+            await Shot("56_character_new");
+            foreach (var seed in new[] { 1, 2, 3 })
+            {
+                var a = new Appearance { Skin = seed + 1, HairStyle = seed % 5, HairColor = seed * 2 % 6, Beard = seed == 2, Shirt = seed * 3 % 10, Pants = seed % 5, Accent = seed * 4 % 10, Hat = seed == 3 ? 1 : 4, Helmet = seed, Vest = seed == 1, Skirt = seed == 3, Height = seed % 3, Build = (seed + 1) % 3, Name = "Teste" + seed };
+                Main.CharacterForTests.Edit(a, false, _ => { });
+                await Wait(0.6f);
+                await Shot($"56_character_{seed}");
+            }
+            GameState.Instance.QuitClean();
+            return;
+        }
         if (System.Linq.Enumerable.Contains(OS.GetCmdlineUserArgs(), "--shots-news"))
         {
             Settings.Data.LastSeenChangelog = "";

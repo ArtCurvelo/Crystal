@@ -9,20 +9,38 @@ public sealed class Look
 {
     public Color Skin, Shirt, Pants, Shoes, Hair, Accent;
     public int HairStyle;   // 0 curto, 1 comprido, 2 coque, 3 careca, 4 rabo de cavalo
-    public int Hat;         // 0 nenhum, 1 chapéu de palha, 2 gorro de lã, 3 boné de ferreiro
+    public int Hat;         // 0 nenhum, 1 chapéu de palha, 2 gorro de lã, 3 boné de ferreiro, 4 capacete de minerador
+    /// <summary>Cor do capacete de minerador (Hat = 4).</summary>
+    public Color Helmet = new(0.95f, 0.78f, 0.2f);
     public bool Skirt, Apron, Beard, Vest;
     /// <summary>Velho Bram: tapa-olho (olho esquerdo) e perna de pau (direita).</summary>
     public bool EyePatch, PegLeg;
     public float Height = 1f, Width = 1f;
 
-    static readonly Color[] Skins = { new(0.96f, 0.8f, 0.66f), new(0.9f, 0.7f, 0.55f), new(0.78f, 0.56f, 0.4f), new(0.6f, 0.4f, 0.28f), new(0.45f, 0.3f, 0.2f), new(0.98f, 0.86f, 0.75f) };
-    static readonly Color[] Cloth =
+    public static readonly Color[] Skins = { new(0.96f, 0.8f, 0.66f), new(0.9f, 0.7f, 0.55f), new(0.78f, 0.56f, 0.4f), new(0.6f, 0.4f, 0.28f), new(0.45f, 0.3f, 0.2f), new(0.98f, 0.86f, 0.75f) };
+    public static readonly Color[] Cloth =
     {
         new(0.62f, 0.2f, 0.18f), new(0.2f, 0.38f, 0.62f), new(0.3f, 0.5f, 0.28f), new(0.75f, 0.6f, 0.3f), new(0.5f, 0.3f, 0.55f),
         new(0.85f, 0.8f, 0.7f), new(0.35f, 0.35f, 0.4f), new(0.7f, 0.42f, 0.2f), new(0.25f, 0.55f, 0.55f), new(0.78f, 0.45f, 0.5f),
     };
-    static readonly Color[] Pantses = { new(0.3f, 0.25f, 0.2f), new(0.22f, 0.25f, 0.33f), new(0.4f, 0.33f, 0.25f), new(0.18f, 0.18f, 0.2f), new(0.45f, 0.4f, 0.3f) };
-    static readonly Color[] Hairs = { new(0.12f, 0.08f, 0.06f), new(0.35f, 0.2f, 0.1f), new(0.6f, 0.38f, 0.15f), new(0.85f, 0.7f, 0.4f), new(0.7f, 0.25f, 0.1f), new(0.75f, 0.75f, 0.75f) };
+    public static readonly Color[] Pantses = { new(0.3f, 0.25f, 0.2f), new(0.22f, 0.25f, 0.33f), new(0.4f, 0.33f, 0.25f), new(0.18f, 0.18f, 0.2f), new(0.45f, 0.4f, 0.3f) };
+    public static readonly Color[] Hairs = { new(0.12f, 0.08f, 0.06f), new(0.35f, 0.2f, 0.1f), new(0.6f, 0.38f, 0.15f), new(0.85f, 0.7f, 0.4f), new(0.7f, 0.25f, 0.1f), new(0.75f, 0.75f, 0.75f) };
+
+    public static readonly Color[] Helmets = { new(0.95f, 0.78f, 0.2f), new(0.92f, 0.4f, 0.15f), new(0.85f, 0.85f, 0.85f), new(0.25f, 0.55f, 0.9f), new(0.3f, 0.75f, 0.35f), new(0.85f, 0.2f, 0.25f), new(0.15f, 0.15f, 0.18f), new(0.6f, 0.35f, 0.85f) };
+
+    /// <summary>Aparência escolhida pelo jogador (índices nas paletas acima).</summary>
+    public static Look From(Core.Appearance a)
+    {
+        a ??= new Core.Appearance();
+        static Color Pick(Color[] arr, int i) => arr[Math.Clamp(i, 0, arr.Length - 1)];
+        return new Look
+        {
+            Skin = Pick(Skins, a.Skin), Hair = Pick(Hairs, a.HairColor), HairStyle = Math.Clamp(a.HairStyle, 0, 4), Beard = a.Beard,
+            Shirt = Pick(Cloth, a.Shirt), Pants = Pick(Pantses, a.Pants), Accent = Pick(Cloth, a.Accent), Shoes = new Color(0.22f, 0.14f, 0.09f),
+            Hat = Math.Clamp(a.Hat, 0, 4), Helmet = Pick(Helmets, a.Helmet), Vest = a.Vest, Apron = a.Apron, Skirt = a.Skirt,
+            Height = 0.94f + 0.06f * Math.Clamp(a.Height, 0, 2), Width = 0.92f + 0.09f * Math.Clamp(a.Build, 0, 2),
+        };
+    }
 
     public static Look Random(int seed)
     {
@@ -215,6 +233,13 @@ public partial class Humanoid : Node3D
                 break;
             case 3:
                 Part(h, new CylinderMesh { TopRadius = 0.13f, BottomRadius = 0.148f, Height = 0.08f, RadialSegments = 14 }, new Color(0.3f, 0.2f, 0.13f), new Vector3(0, 0.1f, -0.01f));
+                break;
+            case 4:
+                // capacete de minerador: casco, aba e a lanterna na frente
+                Part(h, Sph(0.155f), l.Helmet, new Vector3(0, 0.06f, -0.01f), null, new Vector3(1.02f, 0.85f, 1.05f));
+                Part(h, new CylinderMesh { TopRadius = 0.17f, BottomRadius = 0.175f, Height = 0.02f, RadialSegments = 18 }, l.Helmet.Darkened(0.15f), new Vector3(0, 0.03f, 0));
+                Part(h, new CylinderMesh { TopRadius = 0.035f, BottomRadius = 0.035f, Height = 0.04f, RadialSegments = 10 }, new Color(0.25f, 0.25f, 0.28f), new Vector3(0, 0.1f, 0.15f), new Vector3(Mathf.Pi / 2, 0, 0));
+                Part(h, new CylinderMesh { TopRadius = 0.026f, BottomRadius = 0.026f, Height = 0.01f, RadialSegments = 10 }, new Color(1f, 0.95f, 0.7f), new Vector3(0, 0.1f, 0.172f), new Vector3(Mathf.Pi / 2, 0, 0));
                 break;
         }
     }

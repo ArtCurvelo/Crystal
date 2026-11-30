@@ -74,6 +74,7 @@ public partial class TestRunner : Node
             Run("Depósitos compartilham malhas (memória)", TestOreMeshSharing);
             Run("Relatório de desempenho", TestPerfReport);
             Run("Jornal de atualizações", TestChangelog);
+            Run("Visual do personagem", TestAppearance);
             Run("Vila: encomendas do quadro", () =>
             {
                 Fresh(); GS.NewGame();
@@ -1857,6 +1858,25 @@ public partial class TestRunner : Node
         Settings.Data.LastSeenChangelog = ChangelogData.Latest.Version;
         Check(!MainMenu.HasUnseenNews, "depois de abrir: sem destaque");
         Settings.Data.LastSeenChangelog = before;
+    }
+
+    void TestAppearance()
+    {
+        var a = new Appearance { Name = "  Um nome comprido demais para caber aqui  ", Hat = 99, Height = -3, Build = 7, HairStyle = 12 };
+        a.Sanitize();
+        Check(a.Name.Length <= 20 && a.Hat == 4 && a.Height == 0 && a.Build == 2 && a.HairStyle == 4, "visual do personagem saneado");
+        var look = CrystalExcavator.World.Look.From(new Appearance { Skin = 99, Shirt = -5, Hat = 4, Helmet = 3 });
+        Check(look.Hat == 4 && look.Skin == CrystalExcavator.World.Look.Skins[^1] && look.Shirt == CrystalExcavator.World.Look.Cloth[0], "índices fora da paleta não quebram");
+        var d = new SaveData { Look = new Appearance { Name = "Arthur", Skin = 3, Hat = 1, Beard = true } };
+        var back = System.Text.Json.JsonSerializer.Deserialize<SaveData>(System.Text.Json.JsonSerializer.Serialize(d));
+        back.Sanitize();
+        Check(back.Look.Name == "Arthur" && back.Look.Skin == 3 && back.Look.Hat == 1 && back.Look.Beard, "visual fica no save");
+        var old = System.Text.Json.JsonSerializer.Deserialize<SaveData>("{\"Money\":5}");
+        old.Sanitize();
+        Check(old.Look != null && old.Look.Hat == 4, "save antigo ganha o visual padrão (capacete de minerador)");
+        var doll = new CrystalExcavator.World.Humanoid(look, 3);
+        Check(doll.FindChildren("*", "MeshInstance3D", true, false).Count > 15, "boneco montado com o visual escolhido");
+        doll.Free();
     }
 
     void TestPerfReport()
