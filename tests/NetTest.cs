@@ -1,0 +1,113 @@
+using System.Linq;
+using System.Threading.Tasks;
+using CrystalExcavator.Core;
+using CrystalExcavator.Data;
+using CrystalExcavator.Mining;
+using Godot;
+
+namespace CrystalExcavator.Tests;
+
+/// <summary>
+/// Teste do multijogador com dois processos: --nettest=host e --nettest=client (127.0.0.1).
+/// Imprime "[NetTest] OK ..." / "[NetTest] FALHA ..." e no fim "[NetTest] RESULTADO".
+/// </summary>
+public partial class NetTest : Node
+{
+    public Main Main;
+    public bool IsHost;
+    const int Port = 24599;
+    int _ok, _fail;
+
+    void Check(bool cond, string what)
+    {
+        if (cond) _ok++; else _fail++;
+        GD.Print($"[NetTest] {(IsHost ? "anfitrião" : "convidado")} {(cond ? "OK" : "FALHA")}: {what}");
+    }
+
+    async Task<bool> Until(System.Func<bool> cond, float seconds)
+    {
+        ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000);
+        while (Time.GetTicksMsec() < end)
+        {
+            if (cond()) return true;
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+        return cond();
+    }
+
+    Crystal TestCrystal => Main.World.Crystals.First(c => !c.Material.Special && WorldBuilder_Region(c) == 0);
+    static int WorldBuilder_Region(Crystal c) => World.WorldBuilder.RegionAt(c.GlobalPosition).Index;
+
+    public override async void _Ready()
+    {
+        ProcessMode = ProcessModeEnum.Always;
+        await ToSignal(GetTree().CreateTimer(1.0), Timer.SignalName.Timeout);
+        if (IsHost) await RunHost(); else await RunClient();
+        GD.Print($"[NetTest] RESULTADO {(IsHost ? "anfitrião" : "convidado")}: {_ok} ok, {_fail} falhas");
+        Main.Net.Leave(true);
+        await ToSignal(GetTree().CreateTimer(0.5), Timer.SignalName.Timeout);
+        GetTree().Quit(_fail == 0 ? 0 : 1);
+    }
+
+    async Task RunHost()
+    {
+        SaveSystem.SavePath = "user://nettest_host.json";
+        Main.StartGame(false);
+        var gs = GameState.Instance;
+        gs.Data.Look.Name = "Anfitriao";
+        Check(Main.Net.Host(Port) == Error.Ok, "abriu a partida");
+        Check(await Until(() => Main.Net.Remotes.Count == 1, 60), "convidado entrou");
+        gs.AddMoney(1000);
+        gs.Data.UnlockedRegions.Add("depths");
+        gs.RaiseAll();
+        var k = TestCrystal;
+        Check(await Until(() => k.State != Crystal.CrystalState.Active, 30), $"cristal {k.Index} quebrado pelo convidado sumiu aqui");
+        Check(await Until(() => gs.Data.Money == 1250, 20), $"venda do convidado somou no dinheiro do grupo ({gs.Data.Money})");
+        var remote = Main.Net.Remotes.Values.First();
+        Check(await Until(() => remote.Visible && remote.GlobalPosition.DistanceTo(Main.World.SpawnPoint) > 3f, 20), $"vê o convidado andando ({remote.GlobalPosition})");
+        var shots = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--nettest-shots="));
+        if (shots != null)
+        {
+            // olha para o convidado e tira uma foto (o boneco com o visual dele e o nome em cima)
+            var target = remote.GlobalPosition;
+            var me = Main.Player;
+            me.GlobalPosition = target + new Vector3(0, 0, 3.2f);
+            me.SetLook(0f, -0.15f);
+            await ToSignal(GetTree().CreateTimer(1.5), Timer.SignalName.Timeout);
+            GetViewport().GetTexture().GetImage().SavePng(shots.Substring(16) + "/57_coop_remote.png");
+            GD.Print("[NetTest] foto salva");
+        }
+        // o anfitrião faz o cristal renascer: o convidado precisa ver
+        await ToSignal(GetTree().CreateTimer(1.0), Timer.SignalName.Timeout);
+        k.DebugRespawnNow();
+        Check(await Until(() => k.State == Crystal.CrystalState.Active, 10), "cristal renasceu aqui");
+        // espera o convidado terminar
+        await Until(() => Main.Net.Remotes.Count == 0, 40);
+    }
+
+    async Task RunClient()
+    {
+        await ToSignal(GetTree().CreateTimer(3.0), Timer.SignalName.Timeout);
+        // visual do convidado (o anfitrião vai ver este boneco)
+        GameState.Instance.Data.Look = new Appearance { Name = "Amigo", Skin = 3, HairStyle = 4, HairColor = 4, Shirt = 4, Pants = 3, Accent = 8, Hat = 4, Helmet = 3, Vest = true, Build = 2 };
+        bool joined = false;
+        Main.Net.Joined += () => joined = true;
+        Main.Net.Join("127.0.0.1", Port);
+        Check(await Until(() => joined, 60), "entrou na partida");
+        var gs = GameState.Instance;
+        Check(gs.NetFollower && SaveSystem.SavePath.Contains("coop_"), "usa um save só de co-op (o de um jogador fica intacto)");
+        Check(Main.Net.Remotes.Count == 1, "vê o anfitrião");
+        Check(await Until(() => gs.Data.Money == 1000, 20), $"dinheiro do anfitrião chegou ({gs.Data.Money})");
+        Check(await Until(() => gs.IsUnlocked("depths"), 20), "região aberta pelo anfitrião vale aqui");
+        var k = TestCrystal;
+        k.Hit(1e9f, k.Center, Vector3.Up, true);
+        Check(k.State != Crystal.CrystalState.Active, $"quebrou o cristal {k.Index}");
+        gs.AddMoney(250); // como se tivesse vendido
+        Main.Player.GlobalPosition = Main.World.SpawnPoint + new Vector3(6, 0.5f, -6);
+        Check(await Until(() => gs.Data.Money == 1250, 20), $"dinheiro do grupo confirmado ({gs.Data.Money})");
+        Check(await Until(() => k.State == Crystal.CrystalState.Active, 30), "cristal renasceu quando o anfitrião mandou");
+        var host = Main.Net.Remotes.Values.First();
+        Check(host.Visible, "o anfitrião aparece aqui");
+        await ToSignal(GetTree().CreateTimer(4.0), Timer.SignalName.Timeout);
+    }
+}

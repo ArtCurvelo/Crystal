@@ -95,6 +95,13 @@ public partial class Main : Node
         if (args.Contains("--x-boot-crash=" + Rendering.RenderMethods.Current)) { OS.Kill(OS.GetProcessId()); return; }
         _bootWorldStart = Time.GetTicksMsec();
         AddChild(new OreIcons { Name = "OreIcons" });
+        Net = new NetManager { Name = "Net", Main = this };
+        AddChild(Net);
+        Net.Disconnected += why =>
+        {
+            if (CurrentMode == Mode.Playing) BackToMenu();
+            _confirm.Ask(why, () => { });
+        };
         AddChild(new PerfReport
         {
             Name = "PerfReport",
@@ -132,8 +139,11 @@ public partial class Main : Node
             OnBackups = () => _backups.Open(),
             OnQuit = QuitGame,
             OnChangelog = () => _changelog.Open(),
+            OnMultiplayer = () => _multi.Open(),
         };
         AddChild(_menu);
+        _multi = new MultiplayerScreen { Main = this };
+        AddChild(_multi);
         _changelog = new ChangelogScreen();
         _changelog.Closed += () => _menu.RefreshNews();
         AddChild(_changelog);
@@ -403,6 +413,8 @@ public partial class Main : Node
         if (matrix != null) AddChild(new Tests.RenderMatrix { Main = this, Dir = matrix.Substring("--render-matrix=".Length) });
         var shots = args.FirstOrDefault(a => a.StartsWith("--shots="));
         if (shots != null) AddChild(new Tests.ScreenshotTour { Main = this, Dir = shots.Substring("--shots=".Length) });
+        var nettest = args.FirstOrDefault(a => a.StartsWith("--nettest="));
+        if (nettest != null) AddChild(new Tests.NetTest { Main = this, IsHost = nettest.EndsWith("host") });
         if (args.Contains("--bench"))
         {
             var q = args.FirstOrDefault(a => a.StartsWith("--bench-quality="));
@@ -639,6 +651,7 @@ public partial class Main : Node
     void BackToMenu()
     {
         GameState.Instance.SaveGame(true);
+        Net?.Leave();
         _pause.Close();
         if (Player != null) Player.InputEnabled = false;
         ShowMenu();
@@ -861,6 +874,7 @@ public partial class Main : Node
         var gs = GameState.Instance;
         if (CurrentMode != Mode.Playing || _fading) return;
         if (!gs.DayOver) { gs.Notify("Ainda é dia", "Você já descansou. Desça pelo elevador para trabalhar.", NotifyKind.Info); return; }
+        if (Net != null && Net.IsClient) { gs.Notify("Multijogador", "Quem começa o dia novo é o anfitrião: quando ele dormir, o dia vira para todos.", NotifyKind.Info); return; }
         Input.MouseMode = Input.MouseModeEnum.Captured;
         FadeThrough(() =>
         {
@@ -908,6 +922,8 @@ public partial class Main : Node
     ForgeScreen _forge;
     DiaryScreen _diary;
     ChangelogScreen _changelog;
+    public NetManager Net { get; private set; }
+    MultiplayerScreen _multi;
     CharacterScreen _character;
     public CharacterScreen CharacterForTests => _character;
     MapScreen _map;
@@ -1225,19 +1241,20 @@ public partial class Main : Node
     public void OpenCodexForTour() => _codex.Open();
     public void OpenHelpForTour() => _help.Open();
     public void OpenChangelogForTour() => _changelog.Open();
+    public void OpenMultiplayerForTour() => _multi.Open();
     public void OpenSettingsForTour() => _settings.Open();
     public void OpenCompletionForTour() => _completion.Open();
 
     /// <summary>Fecha qualquer janela e volta ao jogo (usado pelo tour de capturas).</summary>
     public void CloseAllForTour()
     {
-        foreach (var sc in new ModalScreen[] { _debug, _goblin, _choice, _missions, _forge, _diary, _map, _changelog, _character, _deepTravel, _home, _shop, _sell, _pause, _settings, _confirm, _codex, _help, _completion, _updateScreen, _backups })
+        foreach (var sc in new ModalScreen[] { _debug, _goblin, _choice, _missions, _forge, _diary, _map, _changelog, _character, _multi, _deepTravel, _home, _shop, _sell, _pause, _settings, _confirm, _codex, _help, _completion, _updateScreen, _backups })
             sc?.CloseSilently();
         GetTree().Paused = false;
         if (Player != null) Player.InputEnabled = true;
     }
 
-    bool AnyModal() => (_choice?.IsOpen ?? false) || (_missions?.IsOpen ?? false) || (_forge?.IsOpen ?? false) || (_diary?.IsOpen ?? false) || (_map?.IsOpen ?? false) || (_changelog?.IsOpen ?? false) || (_character?.IsOpen ?? false) || (_deepTravel?.IsOpen ?? false) || StoryPlaying || _home.IsOpen || _shop.IsOpen || _sell.IsOpen || _pause.IsOpen || _settings.IsOpen || _confirm.IsOpen || _codex.IsOpen || _help.IsOpen || _completion.IsOpen || _updateScreen.IsOpen || _backups.IsOpen || (_debug?.IsOpen ?? false) || (_goblin?.IsOpen ?? false);
+    bool AnyModal() => (_choice?.IsOpen ?? false) || (_missions?.IsOpen ?? false) || (_forge?.IsOpen ?? false) || (_diary?.IsOpen ?? false) || (_map?.IsOpen ?? false) || (_changelog?.IsOpen ?? false) || (_character?.IsOpen ?? false) || (_multi?.IsOpen ?? false) || (_deepTravel?.IsOpen ?? false) || StoryPlaying || _home.IsOpen || _shop.IsOpen || _sell.IsOpen || _pause.IsOpen || _settings.IsOpen || _confirm.IsOpen || _codex.IsOpen || _help.IsOpen || _completion.IsOpen || _updateScreen.IsOpen || _backups.IsOpen || (_debug?.IsOpen ?? false) || (_goblin?.IsOpen ?? false);
 
     public override void _Input(InputEvent e) => InputHints.Observe(e);
 
@@ -1278,6 +1295,7 @@ public partial class Main : Node
             GetViewport().SetInputAsHandled();
             if (_debug.IsOpen) { _debug.Close(); return; }
             if (_character?.IsOpen ?? false) { _character.Cancel(); return; }
+            if (_multi?.IsOpen ?? false) { _multi.Close(); return; }
             if (_goblin.IsOpen) { _goblin.Close(); return; }
             if (_confirm.IsOpen) { _confirm.Close(); return; }
             if (_choice.IsOpen) { _choice.Decline(); return; }
@@ -1305,6 +1323,7 @@ public partial class Main : Node
             GetViewport().SetInputAsHandled();
             if (_debug.IsOpen) _debug.Close();
             else if (_character?.IsOpen ?? false) _character.Cancel();
+            else if (_multi?.IsOpen ?? false) _multi.Close();
             else if (_goblin.IsOpen) _goblin.Close();
             else if (_confirm.IsOpen) _confirm.Close();
             else if (_choice.IsOpen) _choice.Decline();

@@ -1,0 +1,431 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using CrystalExcavator.Data;
+using CrystalExcavator.Mining;
+using CrystalExcavator.World;
+using Godot;
+
+namespace CrystalExcavator.Core;
+
+/// <summary>
+/// Multijogador cooperativo (até 4) por IP. O anfitrião é a autoridade do que é compartilhado: dinheiro (e a dívida),
+/// regiões abertas, etapa da história, relógio do dia e quando cada depósito renasce. Cada convidado tem a própria
+/// mochila, melhorias, habilidades e ferramenta, guardadas num save de co-op só dele (user://coop/...).
+/// O mapa é gerado igual em todos os computadores: os depósitos são identificados pelo índice.
+/// </summary>
+public partial class NetManager : Node
+{
+    public const int DefaultPort = 24565;
+    public const int MaxPlayers = 4;
+    public static NetManager Instance { get; private set; }
+
+    public Main Main;
+    public bool Active => Multiplayer.MultiplayerPeer != null && Multiplayer.MultiplayerPeer.GetConnectionStatus() == MultiplayerPeer.ConnectionStatus.Connected && _peer != null;
+    public bool IsHost => _peer != null && Multiplayer.IsServer();
+    public bool IsClient => _peer != null && !Multiplayer.IsServer();
+    public int PlayerCount => _remotes.Count + (_peer != null ? 1 : 0);
+    public IReadOnlyDictionary<int, RemotePlayer> Remotes => _remotes;
+    public string Status { get; private set; } = "";
+    public event Action<string> StatusChanged;
+    /// <summary>O convidado terminou de entrar (o anfitrião mandou o estado).</summary>
+    public event Action Joined;
+    public event Action<string> Disconnected;
+
+    ENetMultiplayerPeer _peer;
+    readonly Dictionary<int, RemotePlayer> _remotes = new();
+    readonly Dictionary<int, (string name, string look)> _info = new();
+    long _lastMoney, _lastDebt;
+    string _lastRegions = "";
+    int _lastStory;
+    float _sendT, _daySyncT;
+    bool _welcomed;
+    string _savedPath;
+
+    public override void _EnterTree() => Instance = this;
+    public override void _ExitTree() { if (Instance == this) Instance = null; }
+
+    public override void _Ready()
+    {
+        ProcessMode = ProcessModeEnum.Always;
+        Multiplayer.PeerConnected += OnPeerConnected;
+        Multiplayer.PeerDisconnected += OnPeerDisconnected;
+        Multiplayer.ConnectedToServer += OnConnected;
+        Multiplayer.ConnectionFailed += () => Fail("Não foi possível conectar. Confira o IP, a porta e se o anfitrião criou a partida.");
+        Multiplayer.ServerDisconnected += () => Fail("O anfitrião encerrou a partida.");
+        Crystal.BrokenEvent += OnCrystalBroken;
+        Crystal.RegrownEvent += OnCrystalRegrown;
+    }
+
+    void SetStatus(string s) { Status = s; StatusChanged?.Invoke(s); GD.Print("[Rede] " + s); }
+
+    static string Version => (string)ProjectSettings.GetSetting("application/config/version");
+
+    // =================================================================== conexão
+    /// <summary>Abre a partida neste computador (o jogo já deve estar rodando).</summary>
+    public Error Host(int port = DefaultPort)
+    {
+        Leave(silent: true);
+        _peer = new ENetMultiplayerPeer();
+        var err = _peer.CreateServer(port, MaxPlayers - 1);
+        if (err != Error.Ok) { _peer = null; SetStatus(Loc.F("Não deu para abrir a porta {0} ({1}).", port, err)); return err; }
+        Multiplayer.MultiplayerPeer = _peer;
+        _welcomed = true;
+        SnapshotShared();
+        var ips = IP.GetLocalAddresses().Where(a => a.Contains('.') && !a.StartsWith("127.") && !a.StartsWith("169.254")).ToList();
+        SetStatus(Loc.F("Partida aberta na porta {0}. Seus amigos entram com o seu IP: {1}", port, ips.Count > 0 ? string.Join(" ou ", ips) : "127.0.0.1"));
+        return Error.Ok;
+    }
+
+    /// <summary>Conecta numa partida aberta.</summary>
+    public Error Join(string address, int port = DefaultPort)
+    {
+        Leave(silent: true);
+        _peer = new ENetMultiplayerPeer();
+        var err = _peer.CreateClient(string.IsNullOrWhiteSpace(address) ? "127.0.0.1" : address.Trim(), port);
+        if (err != Error.Ok) { _peer = null; SetStatus(Loc.F("Endereço inválido ({0}).", err)); return err; }
+        Multiplayer.MultiplayerPeer = _peer;
+        _welcomed = false;
+        SetStatus(Loc.F("Conectando a {0}:{1}...", address, port));
+        return Error.Ok;
+    }
+
+    /// <summary>Sai da partida (o convidado volta ao próprio save).</summary>
+    public void Leave(bool silent = false)
+    {
+        bool wasClient = IsClient;
+        if (_peer != null)
+        {
+            if (wasClient && _welcomed) GameState.Instance?.SaveGame(true);
+            _peer.Close();
+            Multiplayer.MultiplayerPeer = null;
+        }
+        _peer = null;
+        foreach (var r in _remotes.Values) if (IsInstanceValid(r)) r.QueueFree();
+        _remotes.Clear();
+        _info.Clear();
+        _welcomed = false;
+        if (GameState.Instance != null) GameState.Instance.NetFollower = false;
+        Crystal.NetFollower = false;
+        if (_savedPath != null) { SaveSystem.SavePath = _savedPath; _savedPath = null; }
+        if (!silent) SetStatus("");
+    }
+
+    void Fail(string msg)
+    {
+        bool wasPlaying = _welcomed;
+        Leave(silent: true);
+        SetStatus(Loc.T(msg));
+        if (wasPlaying) Disconnected?.Invoke(Loc.T(msg));
+    }
+
+    // =================================================================== apresentação
+    void OnConnected()
+    {
+        SetStatus(Loc.T("Conectado. Recebendo o mundo..."));
+        var me = MyAppearance();
+        RpcId(1, MethodName.Hello, Version, string.IsNullOrWhiteSpace(me.Name) ? Loc.T("Escavador") : me.Name, JsonSerializer.Serialize(me), Main?.World?.Crystals.Count ?? 0);
+    }
+
+    /// <summary>O visual do jogador vem do save principal (o de um jogador).</summary>
+    static Appearance MyAppearance()
+    {
+        var path = SaveSystem.SavePath;
+        try
+        {
+            var d = GameState.Instance?.Data;
+            if (d?.Look != null && !string.IsNullOrEmpty(d.Look.Name)) return d.Look;
+            var main = SaveSystem.Load(out _);
+            return main?.Look ?? new Appearance();
+        }
+        catch { return new Appearance(); }
+        finally { SaveSystem.SavePath = path; }
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void Hello(string version, string name, string lookJson, int crystals)
+    {
+        if (!IsHost) return;
+        int id = Multiplayer.GetRemoteSenderId();
+        if (version != Version) { RpcId(id, MethodName.Refused, Loc.F("Versões diferentes: anfitrião v{0}, você v{1}. Atualizem o jogo.", Version, version)); return; }
+        if (crystals != (Main?.World?.Crystals.Count ?? 0)) { RpcId(id, MethodName.Refused, Loc.T("Os mundos não batem (versões diferentes?).")); return; }
+        if (_remotes.Count >= MaxPlayers - 1) { RpcId(id, MethodName.Refused, Loc.T("A partida está cheia (4 jogadores).")); return; }
+        _info[id] = (name, lookJson);
+        // estado compartilhado + quem já está na partida
+        var w = new Welcome
+        {
+            Money = GameState.Instance.Data.Money, Debt = GameState.Instance.Data.Debt,
+            Regions = GameState.Instance.Data.UnlockedRegions.ToList(), Story = GameState.Instance.Data.StoryStage,
+            Day = GameState.Instance.Data.Day, DayTime = GameState.Instance.Data.DayTimeSeconds, DayOver = GameState.Instance.Data.DayOver,
+            Broken = Main.World.Crystals.Where(c => c.State != Crystal.CrystalState.Active).Select(c => c.Index).ToList(),
+            Changed = Main.World.Crystals.Where(c => c.State == Crystal.CrystalState.Active).Select(c => c.Index + ":" + c.Material.Id).ToList(),
+            HostName = MyAppearance().Name, HostLook = JsonSerializer.Serialize(MyAppearance()),
+            Others = _info.Where(kv => kv.Key != id).Select(kv => $"{kv.Key}|{kv.Value.name}|{kv.Value.look}").ToList(),
+        };
+        RpcId(id, MethodName.Welcomed, JsonSerializer.Serialize(w));
+        // os outros ficam sabendo do novo
+        foreach (var other in _info.Keys) if (other != id) RpcId(other, MethodName.PlayerJoined, id, name, lookJson);
+        SpawnRemote(id, name, lookJson);
+        GameState.Instance.Notify(Loc.F("{0} entrou na partida", name), Loc.F("Jogadores: {0}/{1}", PlayerCount, MaxPlayers), NotifyKind.Success);
+    }
+
+    public sealed class Welcome
+    {
+        public long Money { get; set; }
+        public long Debt { get; set; }
+        public List<string> Regions { get; set; } = new();
+        public int Story { get; set; }
+        public int Day { get; set; }
+        public double DayTime { get; set; }
+        public bool DayOver { get; set; }
+        public List<int> Broken { get; set; } = new();
+        public List<string> Changed { get; set; } = new();
+        public string HostName { get; set; } = "";
+        public string HostLook { get; set; } = "";
+        public List<string> Others { get; set; } = new();
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void Refused(string why) => Fail(why);
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void Welcomed(string json)
+    {
+        var w = JsonSerializer.Deserialize<Welcome>(json);
+        // o progresso pessoal do convidado nesta partida fica num save só de co-op
+        _savedPath ??= SaveSystem.SavePath;
+        var look = MyAppearance();
+        SaveSystem.SavePath = $"user://coop_{Sanitize(w.HostName)}.json";
+        bool resume = SaveSystem.HasSave();
+        Main.StartGame(resume);
+        var gs = GameState.Instance;
+        gs.Data.Look = look;
+        gs.NetFollower = true;
+        Crystal.NetFollower = true;
+        ApplyShared(w.Money, w.Debt, w.Regions, w.Story);
+        gs.Data.Day = w.Day; gs.Data.DayTimeSeconds = w.DayTime; gs.Data.DayOver = w.DayOver;
+        var crystals = Main.World.Crystals;
+        foreach (var e in w.Changed)
+        {
+            var parts = e.Split(':');
+            if (parts.Length == 2 && int.TryParse(parts[0], out int i) && i < crystals.Count && crystals[i].Material.Id != parts[1] && GameData.Mat(parts[1]) is { } m) crystals[i].NetRegrow(m);
+        }
+        foreach (int i in w.Broken) if (i >= 0 && i < crystals.Count) crystals[i].NetBreak();
+        SpawnRemote(1, string.IsNullOrEmpty(w.HostName) ? Loc.T("Anfitrião") : w.HostName, w.HostLook);
+        foreach (var o in w.Others)
+        {
+            var p = o.Split('|', 3);
+            if (p.Length == 3 && int.TryParse(p[0], out int oid)) SpawnRemote(oid, p[1], p[2]);
+        }
+        _welcomed = true;
+        SnapshotShared();
+        SetStatus(Loc.F("Você entrou na partida de {0}.", string.IsNullOrEmpty(w.HostName) ? Loc.T("Anfitrião") : w.HostName));
+        gs.Notify(Loc.T("Multijogador"), Status, NotifyKind.Success);
+        Joined?.Invoke();
+    }
+
+    static string Sanitize(string s)
+    {
+        var chars = (s ?? "").Where(char.IsLetterOrDigit).Take(20).ToArray();
+        return chars.Length == 0 ? "anfitriao" : new string(chars).ToLowerInvariant();
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void PlayerJoined(int id, string name, string lookJson)
+    {
+        SpawnRemote(id, name, lookJson);
+        GameState.Instance?.Notify(Loc.F("{0} entrou na partida", name), "", NotifyKind.Success);
+    }
+
+    void OnPeerConnected(long id) { }
+
+    void OnPeerDisconnected(long id)
+    {
+        int i = (int)id;
+        string name = _info.TryGetValue(i, out var inf) ? inf.name : _remotes.TryGetValue(i, out var r) ? r.PlayerName : "?";
+        _info.Remove(i);
+        if (_remotes.TryGetValue(i, out var rp)) { if (IsInstanceValid(rp)) rp.QueueFree(); _remotes.Remove(i); }
+        if (_welcomed) GameState.Instance?.Notify(Loc.F("{0} saiu da partida", name), "", NotifyKind.Info);
+    }
+
+    void SpawnRemote(int id, string name, string lookJson)
+    {
+        if (_remotes.ContainsKey(id) || id == Multiplayer.GetUniqueId()) return;
+        Appearance a;
+        try { a = JsonSerializer.Deserialize<Appearance>(lookJson) ?? new Appearance(); } catch { a = new Appearance(); }
+        a.Sanitize();
+        var rp = new RemotePlayer(id, name, a) { Name = "Remote_" + id };
+        (Main?.World?.GetParent() ?? this).AddChild(rp);
+        _remotes[id] = rp;
+    }
+
+    // =================================================================== compartilhado (dinheiro, regiões, história, dia)
+    void SnapshotShared()
+    {
+        var d = GameState.Instance.Data;
+        _lastMoney = d.Money; _lastDebt = d.Debt;
+        _lastRegions = string.Join(",", d.UnlockedRegions.OrderBy(x => x));
+        _lastStory = d.StoryStage;
+    }
+
+    void ApplyShared(long money, long debt, IEnumerable<string> regions, int story)
+    {
+        var gs = GameState.Instance;
+        var d = gs.Data;
+        d.Money = money; d.Debt = debt;
+        bool regionsChanged = false;
+        foreach (var r in regions) if (!d.UnlockedRegions.Contains(r)) { d.UnlockedRegions.Add(r); regionsChanged = true; }
+        if (story > d.StoryStage) gs.SetStory(story);
+        SnapshotShared();
+        gs.RaiseMoneyChanged();
+        if (regionsChanged) gs.RaiseAll();
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_peer == null) return;
+        if (!_welcomed || GameState.Instance == null || Main?.CurrentMode != Main.Mode.Playing) return;
+        var d = GameState.Instance.Data;
+        // dinheiro: a diferença vai para o anfitrião; ele manda o valor oficial para todos
+        if (d.Money != _lastMoney || d.Debt != _lastDebt)
+        {
+            long dm = d.Money - _lastMoney, dd = d.Debt - _lastDebt;
+            _lastMoney = d.Money; _lastDebt = d.Debt;
+            if (IsHost) Rpc(MethodName.MoneySet, d.Money, d.Debt);
+            else RpcId(1, MethodName.MoneyDelta, dm, dd);
+        }
+        string regions = string.Join(",", d.UnlockedRegions.OrderBy(x => x));
+        if (regions != _lastRegions || d.StoryStage != _lastStory)
+        {
+            _lastRegions = regions; _lastStory = d.StoryStage;
+            if (IsHost) Rpc(MethodName.SharedSet, regions, d.StoryStage);
+            else RpcId(1, MethodName.SharedUpdate, regions, d.StoryStage);
+        }
+        // relógio do dia (o anfitrião manda)
+        if (IsHost && (_daySyncT -= (float)delta) <= 0)
+        {
+            _daySyncT = 1f;
+            Rpc(MethodName.DaySync, d.Day, d.DayTimeSeconds, d.DayOver);
+        }
+        // posição deste jogador (sem garantia de entrega: o próximo envio corrige)
+        if ((_sendT -= (float)delta) <= 0 && Main.Player != null)
+        {
+            _sendT = 1f / 15f;
+            var p = Main.Player;
+            int anim = p.MiningNow ? 2 : new Vector2(p.Velocity.X, p.Velocity.Z).Length() > 0.6f ? 1 : 0;
+            Rpc(MethodName.PlayerState, p.GlobalPosition, p.Yaw, anim, Main.PlayerInTown ? 1 : 0);
+        }
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void MoneyDelta(long dm, long dd)
+    {
+        if (!IsHost) return;
+        var d = GameState.Instance.Data;
+        d.Money = Math.Max(0, d.Money + dm);
+        d.Debt = Math.Max(0, d.Debt + dd);
+        GameState.Instance.RaiseMoneyChanged();
+        // o _Process do anfitrião percebe a mudança e manda o valor oficial
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void MoneySet(long money, long debt)
+    {
+        if (!_welcomed) return;
+        var d = GameState.Instance.Data;
+        d.Money = money; d.Debt = debt;
+        _lastMoney = money; _lastDebt = debt;
+        GameState.Instance.RaiseMoneyChanged();
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void SharedUpdate(string regions, int story)
+    {
+        if (!IsHost) return;
+        var gs = GameState.Instance;
+        bool changed = false;
+        foreach (var r in regions.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            if (GameData.Regions.Any(x => x.Id == r) && !gs.Data.UnlockedRegions.Contains(r)) { gs.Data.UnlockedRegions.Add(r); changed = true; }
+        if (story > gs.Data.StoryStage) gs.SetStory(story);
+        if (changed) gs.RaiseAll();
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void SharedSet(string regions, int story)
+    {
+        if (!_welcomed) return;
+        ApplyShared(GameState.Instance.Data.Money, GameState.Instance.Data.Debt, regions.Split(',', StringSplitOptions.RemoveEmptyEntries), story);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void DaySync(int day, double time, bool over)
+    {
+        if (!_welcomed) return;
+        var gs = GameState.Instance;
+        if (day > gs.Data.Day)
+        {
+            // o anfitrião dormiu: começa o dia novo aqui também
+            gs.Data.Day = day - 1;
+            gs.Data.DayOver = true;
+            gs.StartNewDay();
+            gs.Notify(Loc.F("Dia {0}", day), Loc.T("O anfitrião começou um dia novo."), NotifyKind.Info);
+        }
+        gs.Data.DayTimeSeconds = time;
+        if (over && !gs.Data.DayOver) gs.EndDay();
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.UnreliableOrdered)]
+    void PlayerState(Vector3 pos, float yaw, int anim, int place)
+    {
+        int id = Multiplayer.GetRemoteSenderId();
+        if (_remotes.TryGetValue(id, out var r) && IsInstanceValid(r)) r.SetState(pos, yaw, anim);
+    }
+
+    // =================================================================== depósitos
+    bool _applying;
+
+    void OnCrystalBroken(Crystal c)
+    {
+        if (_peer == null || !_welcomed || _applying || c.Index < 0) return;
+        if (IsHost) Rpc(MethodName.CrystalBreak, c.Index);
+        else RpcId(1, MethodName.CrystalBrokenByClient, c.Index);
+    }
+
+    void OnCrystalRegrown(Crystal c)
+    {
+        if (_peer == null || !IsHost || c.Index < 0) return;
+        Rpc(MethodName.CrystalRegrow, c.Index, c.Material.Id);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void CrystalBrokenByClient(int index)
+    {
+        if (!IsHost) return;
+        var list = Main.World.Crystals;
+        if (index < 0 || index >= list.Count) return;
+        _applying = true;
+        list[index].NetBreak();
+        _applying = false;
+        int sender = Multiplayer.GetRemoteSenderId();
+        foreach (var id in Multiplayer.GetPeers()) if (id != sender) RpcId(id, MethodName.CrystalBreak, index);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void CrystalBreak(int index)
+    {
+        var list = Main?.World?.Crystals;
+        if (list == null || index < 0 || index >= list.Count) return;
+        _applying = true;
+        list[index].NetBreak();
+        _applying = false;
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void CrystalRegrow(int index, string mat)
+    {
+        var list = Main?.World?.Crystals;
+        if (list == null || index < 0 || index >= list.Count || GameData.Mat(mat) is not { } m) return;
+        list[index].NetRegrow(m);
+    }
+}

@@ -993,7 +993,7 @@ public partial class WorldBuilder : Node3D
 
     Crystal MakeCrystal(Node3D root, MaterialDef mat, Vector3 pos, Random rng, float size, Basis? basis)
     {
-        var c = new Crystal { Name = $"Crystal_{Crystals.Count}" };
+        var c = new Crystal { Name = $"Crystal_{Crystals.Count}", Index = Crystals.Count };
         c.Init(mat, rng.Next(), size);
         root.AddChild(c);
         c.Position = pos;

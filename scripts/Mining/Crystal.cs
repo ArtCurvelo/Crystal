@@ -144,6 +144,7 @@ public partial class Crystal : StaticBody3D
         switch (State)
         {
             case CrystalState.Broken:
+                if (NetFollower) { SetProcess(false); return; } // o anfitrião manda renascer
                 _respawnTimer -= dt * RespawnRate;
                 if (_respawnTimer <= 0) BeginRegrow();
                 return;
@@ -216,6 +217,38 @@ public partial class Crystal : StaticBody3D
         return false;
     }
 
+    /// <summary>Posição na lista do mundo (igual em todos os computadores: o mundo é gerado igual).</summary>
+    public int Index = -1;
+    /// <summary>Multijogador: um depósito quebrou aqui (o anfitrião avisa os outros).</summary>
+    public static event Action<Crystal> BrokenEvent;
+    /// <summary>Multijogador: renasceu (o anfitrião manda o minério sorteado).</summary>
+    public static event Action<Crystal> RegrownEvent;
+    /// <summary>Convidado do multijogador: quem decide quando renasce é o anfitrião.</summary>
+    public static bool NetFollower;
+
+    /// <summary>Quebra vinda da rede: some sem soltar fragmentos (quem quebrou já recebeu os dele).</summary>
+    public void NetBreak()
+    {
+        if (State != CrystalState.Active) return;
+        State = CrystalState.Broken;
+        Hp = 0;
+        Effects.Instance?.BreakFx(Material, Center, Material.Special ? 2.5f : 1f);
+        _visual.Visible = false;
+        _shape.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
+        _respawnTimer = Material.RespawnSeconds * (GameState.Instance?.RespawnMultiplier ?? 1f);
+        SetProcess(true);
+    }
+
+    /// <summary>Renascimento vindo do anfitrião, já com o minério sorteado lá.</summary>
+    public void NetRegrow(MaterialDef mat)
+    {
+        if (State == CrystalState.Active && Material == mat) return;
+        _forcedRegrow = mat;
+        State = CrystalState.Broken;
+        BeginRegrow();
+    }
+    MaterialDef _forcedRegrow;
+
     void Break()
     {
         State = CrystalState.Broken;
@@ -241,6 +274,7 @@ public partial class Crystal : StaticBody3D
         _visual.Visible = false;
         _shape.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
         _respawnTimer = Material.RespawnSeconds * (0.85f + (float)_rng.NextDouble() * 0.3f) * (GameState.Instance?.RespawnMultiplier ?? 1f);
+        BrokenEvent?.Invoke(this);
     }
 
     void BeginRegrow()
@@ -249,7 +283,9 @@ public partial class Crystal : StaticBody3D
         var cam = GetViewport()?.GetCamera3D();
         if (cam != null && IsVisibleInTree() && cam.GlobalPosition.DistanceTo(GlobalPosition) < 12f)
             AudioManager.Instance?.Play("respawn", -10f, 1f, 0.1f);
-        var next = PickMaterial?.Invoke(_rng) ?? Material;
+        var next = _forcedRegrow ?? PickMaterial?.Invoke(_rng) ?? Material;
+        bool fromNet = _forcedRegrow != null;
+        _forcedRegrow = null;
         SetMaterial(next);
         _visual.Visible = true;
         _visual.Scale = Vector3.One * 0.01f;
@@ -263,6 +299,7 @@ public partial class Crystal : StaticBody3D
             State = CrystalState.Active;
             _shape.Disabled = false;
         }));
+        if (!fromNet) RegrownEvent?.Invoke(this);
     }
 
     /// <summary>Força o renascimento imediato (usado por testes).</summary>

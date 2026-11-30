@@ -24,6 +24,8 @@ public sealed class SettingsData
     public bool ShowFps { get; set; }
     /// <summary>Última versão do jornal de atualizações que o jogador abriu (o botão Novidades pisca até abrir).</summary>
     public string LastSeenChangelog { get; set; } = "";
+    /// <summary>Último IP digitado para entrar numa partida.</summary>
+    public string LastJoinAddress { get; set; } = "";
     /// <summary>Ajusta a resolução 3D automaticamente para segurar o FPS alvo (120, ou o limite se for menor).</summary>
     public bool DynamicResolution { get; set; } = true;
     /// <summary>O jogador mudou a qualidade no menu: a escolha automática nunca a sobrescreve.</summary>

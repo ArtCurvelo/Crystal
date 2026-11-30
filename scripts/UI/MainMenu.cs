@@ -7,7 +7,7 @@ namespace CrystalExcavator.UI;
 /// <summary>Menu principal sobre o cenário 3D (câmera orbitando a caverna inicial).</summary>
 public partial class MainMenu : CanvasLayer
 {
-    public Action OnContinue, OnNewGame, OnSettings, OnHelp, OnBackups, OnQuit, OnChangelog;
+    public Action OnContinue, OnNewGame, OnSettings, OnHelp, OnBackups, OnQuit, OnChangelog, OnMultiplayer;
     Button _news;
     Button _backups;
     Label _version;
@@ -39,7 +39,7 @@ public partial class MainMenu : CanvasLayer
         _root.AddChild(shade);
 
         var left = new VBoxContainer();
-        UiTheme.Place(left, Control.LayoutPreset.CenterLeft, new Vector2(90, -305));
+        UiTheme.Place(left, Control.LayoutPreset.CenterLeft, new Vector2(90, -325));
         left.AddThemeConstantOverride("separation", 6);
         _root.AddChild(left);
 
@@ -62,10 +62,11 @@ public partial class MainMenu : CanvasLayer
         left.AddChild(UiTheme.Spacer(14));
 
         _buttons = new VBoxContainer();
-        _buttons.AddThemeConstantOverride("separation", 8);
+        _buttons.AddThemeConstantOverride("separation", 6);
         left.AddChild(_buttons);
         _continue = Make("Continuar", () => OnContinue?.Invoke());
         Make("Novo jogo", () => OnNewGame?.Invoke());
+        Make("Multijogador", () => OnMultiplayer?.Invoke());
         Make("Como jogar", () => OnHelp?.Invoke());
         _backups = Make("Restaurar progresso", () => OnBackups?.Invoke());
         Make("Configurações", () => OnSettings?.Invoke());
@@ -87,7 +88,7 @@ public partial class MainMenu : CanvasLayer
     Button Make(string text, Action a)
     {
         var b = UiTheme.Button(text, a, 320, 24);
-        b.CustomMinimumSize = new Vector2(340, 50);
+        b.CustomMinimumSize = new Vector2(340, 46);
         b.Alignment = HorizontalAlignment.Left;
         _buttons.AddChild(b);
         return b;

@@ -660,3 +660,19 @@ Pedido do diretor: formações gigantes e vários minérios; depois, "vê se a d
   - abre depois da HQ do jogo novo (não dá para pular) e pelo botão "Visual do personagem" no painel da casa;
   - `SaveData.Look` (`Appearance`) com saneamento; saves antigos ganham o visual padrão;
   - `Look.From` monta o boneco (`Humanoid`) com o visual escolhido; capacete de minerador novo no `Humanoid`.
+
+## Multiplayer — Etapa 2 (rede por IP, primeira versão)
+- `Core/NetManager.cs` (ENet, porta 24565, até 4 jogadores):
+  - o anfitrião é a autoridade do que é compartilhado;
+  - **dinheiro e dívida**: cada um manda a diferença, o anfitrião devolve o valor oficial (não precisou mexer nos ~20 lugares que mexem no dinheiro);
+  - **regiões abertas e etapa da história**: união e máximo, mandados pelo anfitrião;
+  - **relógio do dia**: o anfitrião manda a cada segundo; quando ele dorme, o dia vira para todos (o convidado não dorme sozinho);
+  - **depósitos**: o mapa é igual em todos, então cada cristal é identificado pelo índice. Quebra de qualquer um vai para todos; quem decide o renascimento (e o minério sorteado) é o anfitrião;
+  - **posição e animação** de cada jogador (~15 por segundo, sem garantia de entrega) → `World/RemotePlayer.cs`: boneco com o visual escolhido, nome em cima e picareta, deslizando entre as atualizações.
+- Entrada:
+  - confere versão e quantidade de depósitos (mundos iguais) e limite de 4;
+  - o anfitrião manda o estado atual (dinheiro, regiões, história, dia, depósitos quebrados e minérios atuais, quem já está);
+  - o convidado usa um **save só de co-op** (`user://coop_<anfitrião>.json`), e o de um jogador fica intacto.
+- Menu: botão Multijogador (`UI/MultiplayerScreen.cs`): criar com o jogo salvo (porta) ou entrar pelo IP; o último IP fica nas configurações. O menu foi compactado para caber o botão em 720p.
+- Teste com dois processos (`tests/NetTest.cs`, `tools/run_nettest.sh`): 15 verificações (entrar, save de co-op, dinheiro nos dois sentidos, região, quebra de cristal, renascimento, ver o outro andando) — todas passam. Foto do anfitrião vendo o convidado conferida.
+- **Limitações desta versão:** inimigos, goblins, cenas da história e construções são de cada computador (não sincronizados); sem Steam ainda.

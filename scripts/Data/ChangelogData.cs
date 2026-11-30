@@ -13,6 +13,13 @@ public static class ChangelogData
 {
     public static readonly List<ChangelogEntry> All = new()
     {
+        new("0.32.0", "30/11/2026", "Multijogador (por IP)", new[]
+        {
+            "Botão Multijogador no menu: crie a partida com o seu jogo salvo ou entre na de um amigo pelo IP (até 4 jogadores).",
+            "Dinheiro, regiões e história são do grupo; mochila, melhorias e habilidades são de cada um.",
+            "Vocês se veem com o visual escolhido e o nome em cima; depósitos quebrados e o dia são os mesmos para todos.",
+            "Primeira versão: inimigos, goblins e cenas da história ainda acontecem só para quem está lá.",
+        }),
         new("0.31.0", "30/11/2026", "Crie o seu escavador", new[]
         {
             "Ao começar um jogo novo você cria o seu personagem: nome, pele, cabelo, barba, roupas, chapéu ou capacete, altura e porte.",

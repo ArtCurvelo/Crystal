@@ -500,9 +500,12 @@ public partial class GameState : Node
         }
     }
 
+    /// <summary>Convidado do multijogador: o relógio do dia vem do anfitrião.</summary>
+    public bool NetFollower;
+
     public void TickDay(double delta)
     {
-        if (Data.DayOver) return;
+        if (Data.DayOver || NetFollower) return;
         double before = Data.DayTimeSeconds;
         Data.DayTimeSeconds += delta;
         double warnAt = DayLength - DayWarningSeconds;
@@ -1212,6 +1215,8 @@ public partial class GameState : Node
     }
 
     public void Notify(string title, string body, NotifyKind kind = NotifyKind.Info) => Notified?.Invoke(Loc.T(title), Loc.T(body), kind);
+
+    public void RaiseMoneyChanged() => MoneyChanged?.Invoke();
 
     public void RaiseAll()
     {

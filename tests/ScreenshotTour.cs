@@ -31,6 +31,14 @@ public partial class ScreenshotTour : Node
         Settings.Apply(GetTree());
         await Wait(1.5f);
         await Shot("01_menu");
+        if (System.Linq.Enumerable.Contains(OS.GetCmdlineUserArgs(), "--shots-multi"))
+        {
+            Main.OpenMultiplayerForTour();
+            await Wait(0.6f);
+            await Shot("58_multiplayer_menu");
+            GameState.Instance.QuitClean();
+            return;
+        }
         if (System.Linq.Enumerable.Contains(OS.GetCmdlineUserArgs(), "--shots-character"))
         {
             Main.CharacterForTests.Edit(new Appearance(), true, _ => { });

@@ -75,6 +75,8 @@ public partial class PlayerController : CharacterBody3D
     public bool SimulateCapturedMouse { get; set; }
     bool MouseCaptured => SimulateCapturedMouse || Input.MouseMode == Input.MouseModeEnum.Captured;
     public Crystal TargetCrystal { get; private set; }
+    /// <summary>Minerando agora (multijogador: os outros veem o boneco trabalhando).</summary>
+    public bool MiningNow => InputEnabled && TargetCrystal != null && Input.IsActionPressed("mine");
     public IInteractable TargetInteractable { get; private set; }
     public float SwingCooldown01 => _swingInterval <= 0 ? 0 : Mathf.Clamp(_swingTimer / _swingInterval, 0, 1);
 
