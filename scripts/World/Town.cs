@@ -16,7 +16,7 @@ public partial class Town : Node3D
 {
     /// <summary>Centro da praça (a casa fica a leste, de frente para a praça).</summary>
     public static Vector3 PlazaCenter => PlayerHouse.Origin + new Vector3(-15f, 0, 0);
-    public const float Radius = 30f;
+    public const float Radius = 40f;
 
     public static bool Contains(Vector3 p)
     {
@@ -31,8 +31,21 @@ public partial class Town : Node3D
     public static Vector3 HouseOutsidePoint => PlayerHouse.Origin + new Vector3(-4.9f, 0.1f, 1.4f);
     public const float HouseOutsideYaw = Mathf.Pi / 2;
 
+    /// <summary>Lotes dos jogadores (0 = a casa de sempre, em cima do interior; 1–3 = amigos do co-op): posição em relação à praça.</summary>
+    public static readonly Vector3[] LotOffsets = { new(15f, 0, 0), new(26f, 0, -12f), new(27f, 0, 10f), new(19f, 0, 24f) };
+    /// <summary>Giro do lote para a porta (lado -X local) ficar de frente para a praça.</summary>
+    public static float LotYaw(int slot) => Mathf.Atan2(-LotOffsets[slot].Z, LotOffsets[slot].X);
+    public static Vector3 LotOrigin(int slot) => PlazaCenter + LotOffsets[slot];
+    public readonly PlayerLot[] Lots = new PlayerLot[4];
+    /// <summary>Lote do jogador desta máquina (no co-op o anfitrião fica com o 0; os convidados com 1–3).</summary>
+    public int LocalSlot { get; private set; }
+    /// <summary>Porta (de fora) da casa deste jogador.</summary>
+    public HouseDoor DoorOutside => Lots[LocalSlot]?.Door;
+    /// <summary>Saída da casa deste jogador: na frente da porta do lote dele, olhando para a praça.</summary>
+    public Vector3 LocalOutsidePoint => LotOrigin(LocalSlot) + new Vector3(-4.9f, 0.1f, 1.4f).Rotated(Vector3.Up, LotYaw(LocalSlot));
+    public float LocalOutsideYaw => HouseOutsideYaw + LotYaw(LocalSlot);
+
     public MineElevator Elevator;
-    public HouseDoor DoorOutside;
     public BlacksmithCounter Smith;
     public BlacksmithBench SmithBench;
     public ForgeAnvil Anvil;
@@ -239,31 +252,7 @@ public partial class Town : Node3D
     void BuildHouseExterior()
     {
         var h = PlayerHouse.Origin;
-        var plank = Mat(new Color(0.48f, 0.32f, 0.2f));
-        var plankDark = Mat(new Color(0.3f, 0.2f, 0.13f));
-        var roof = Mat(new Color(0.35f, 0.17f, 0.13f), 0.8f);
-        var stone = MeshFactory.RockMaterial(new Color(0.45f, 0.43f, 0.42f));
-        // paredes externas (por fora das paredes internas)
-        M(this, new BoxMesh { Size = new Vector3(6.8f, 3.6f, 0.12f) }, plank, h + new Vector3(0, 1.75f, -2.68f));
-        M(this, new BoxMesh { Size = new Vector3(6.8f, 3.6f, 0.12f) }, plank, h + new Vector3(0, 1.75f, 2.68f));
-        M(this, new BoxMesh { Size = new Vector3(0.12f, 3.6f, 5.5f) }, plank, h + new Vector3(3.34f, 1.75f, 0));
-        M(this, new BoxMesh { Size = new Vector3(0.12f, 3.6f, 5.5f) }, plank, h + new Vector3(-3.34f, 1.75f, 0));
-        // base de pedra e tábuas verticais
-        foreach (var (p, s) in new[] { (new Vector3(0, 0.25f, -2.72f), new Vector3(6.9f, 0.5f, 0.1f)), (new Vector3(0, 0.25f, 2.72f), new Vector3(6.9f, 0.5f, 0.1f)), (new Vector3(-3.38f, 0.25f, 0), new Vector3(0.1f, 0.5f, 5.5f)), (new Vector3(3.38f, 0.25f, 0), new Vector3(0.1f, 0.5f, 5.5f)) })
-            M(this, new BoxMesh { Size = s }, stone, h + p);
-        for (int i = 0; i < 9; i++)
-        {
-            M(this, new BoxMesh { Size = new Vector3(0.05f, 3.4f, 0.03f) }, plankDark, h + new Vector3(-3.0f + i * 0.75f, 1.85f, -2.76f));
-            M(this, new BoxMesh { Size = new Vector3(0.05f, 3.4f, 0.03f) }, plankDark, h + new Vector3(-3.0f + i * 0.75f, 1.85f, 2.76f));
-        }
-        // telhado de duas águas com beiral
-        foreach (float sgn in new[] { -1f, 1f })
-            M(this, new BoxMesh { Size = new Vector3(7.4f, 0.14f, 3.6f) }, roof, h + new Vector3(0, 4.2f, sgn * 1.55f), new Vector3(sgn * 0.55f, 0, 0));
-        M(this, new CylinderMesh { TopRadius = 0.1f, BottomRadius = 0.1f, Height = 7.5f, RadialSegments = 8 }, plankDark, h + new Vector3(0, 5.0f, 0), new Vector3(0, 0, Mathf.Pi / 2));
-        foreach (float x in new[] { -3.4f, 3.4f })
-            M(this, new PrismMesh { Size = new Vector3(5.5f, 1.5f, 0.1f) }, plank, h + new Vector3(x, 4.3f, 0), new Vector3(0, Mathf.Pi / 2, 0));
-        // chaminé com fumaça
-        M(this, new BoxMesh { Size = new Vector3(0.7f, 2.2f, 0.7f) }, stone, h + new Vector3(2.0f, 4.8f, -1.2f));
+        // chaminé com fumaça e luz do alpendre da casa de sempre (os outros lotes só têm o lampião aceso, sem luz: mais leve)
         var fade = new Gradient();
         fade.SetColor(0, new Color(0.75f, 0.75f, 0.78f, 0.3f));
         fade.SetColor(1, new Color(0.75f, 0.75f, 0.78f, 0f));
@@ -274,25 +263,37 @@ public partial class Town : Node3D
             ColorRamp = fade, Position = h + new Vector3(2.0f, 6.0f, -1.2f),
             MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, VertexColorUseAsAlbedo = true },
         });
-        // porta (lado da praça), alpendre, lampião e janelas acesas
-        var door = h + new Vector3(-3.42f, 0, 1.4f);
-        M(this, new BoxMesh { Size = new Vector3(0.1f, 2.3f, 1.2f) }, plankDark, door + Vector3.Up * 1.15f);
-        M(this, new BoxMesh { Size = new Vector3(0.06f, 2.1f, 0.95f) }, plank, door + new Vector3(-0.06f, 1.05f, 0));
-        M(this, new SphereMesh { Radius = 0.05f, Height = 0.1f }, Mat(new Color(0.8f, 0.65f, 0.3f), 0.3f, 0.8f), door + new Vector3(-0.12f, 1.0f, -0.3f));
-        M(this, new BoxMesh { Size = new Vector3(1.4f, 0.16f, 2.0f) }, stone, door + new Vector3(-0.7f, 0.08f, 0));
-        M(this, new BoxMesh { Size = new Vector3(1.4f, 0.08f, 2.2f) }, roof, door + new Vector3(-0.75f, 2.55f, 0), new Vector3(0, 0, 0.25f));
-        M(this, new BoxMesh { Size = new Vector3(0.18f, 0.3f, 0.18f) }, Glow(new Color(1f, 0.75f, 0.4f), 2f), door + new Vector3(-0.2f, 2.0f, -0.85f));
-        AddChild(new OmniLight3D { LightColor = new Color(1f, 0.75f, 0.45f), LightEnergy = 1.0f, OmniRange = 7f, Position = door + new Vector3(-1.2f, 2.2f, 0) });
-        var win = Glow(new Color(1f, 0.8f, 0.45f), 1.6f);
-        foreach (float z in new[] { -1.0f })
+        AddChild(new OmniLight3D { LightColor = new Color(1f, 0.75f, 0.45f), LightEnergy = 1.0f, OmniRange = 7f, Position = h + new Vector3(-4.62f, 2.2f, 1.4f) });
+        for (int i = 0; i < Lots.Length; i++)
         {
-            M(this, new BoxMesh { Size = new Vector3(0.08f, 0.9f, 1.1f) }, plankDark, h + new Vector3(-3.42f, 1.9f, z));
-            M(this, new BoxMesh { Size = new Vector3(0.06f, 0.75f, 0.95f) }, win, h + new Vector3(-3.45f, 1.9f, z));
+            Lots[i] = new PlayerLot { Name = "Lot" + i, Slot = i, Position = LotOrigin(i), Rotation = new Vector3(0, LotYaw(i), 0) };
+            AddChild(Lots[i]);
         }
-        M(this, new BoxMesh { Size = new Vector3(1.7f, 1.2f, 0.08f) }, plankDark, h + new Vector3(1.2f, 1.9f, -2.78f));
-        M(this, new BoxMesh { Size = new Vector3(1.55f, 1.05f, 0.06f) }, win, h + new Vector3(1.2f, 1.9f, -2.8f));
-        DoorOutside = new HouseDoor { Name = "HouseDoorOutside", ToInside = true, Position = door + new Vector3(-0.15f, 0, 0), Rotation = new Vector3(0, -Mathf.Pi / 2, 0) };
-        AddChild(DoorOutside);
+        SetupSolo("", new HouseLook());
+    }
+
+    /// <summary>Um jogador só: a casa de sempre é dele e os outros três lotes ficam vagos.</summary>
+    public void SetupSolo(string name, HouseLook look)
+    {
+        LocalSlot = 0;
+        for (int i = 0; i < Lots.Length; i++)
+            if (i == 0) SetLot(0, name, look, true);
+            else SetLot(i, "", null, false);
+    }
+
+    /// <summary>Monta um lote (dono vazio = vago). O lote 0 fica em cima do interior da casa: as paredes de lá já seguram.</summary>
+    public void SetLot(int slot, string owner, HouseLook look, bool mine)
+    {
+        if (slot < 0 || slot >= Lots.Length || Lots[slot] == null) return;
+        if (mine) LocalSlot = slot;
+        Lots[slot].Build(owner, look, mine, solid: slot != 0);
+    }
+
+    /// <summary>Lote que um jogador ocupa (pelo nome), ou -1.</summary>
+    public int SlotOf(string owner)
+    {
+        for (int i = 0; i < Lots.Length; i++) if (Lots[i] != null && Lots[i].Owner == owner && !string.IsNullOrEmpty(owner)) return i;
+        return -1;
     }
 
     // ------------------------------------------------------------------ estação do elevador

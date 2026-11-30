@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using CrystalExcavator.Core;
 using CrystalExcavator.Data;
 using CrystalExcavator.Mining;
+using CrystalExcavator.World;
 using Godot;
 
 namespace CrystalExcavator.Tests;
@@ -57,6 +58,13 @@ public partial class NetTest : Node
         gs.Data.Look.Name = "Anfitriao";
         Check(Main.Net.Host(Port) == Error.Ok, "abriu a partida");
         Check(await Until(() => Main.Net.Remotes.Count == 1, 60), "convidado entrou");
+        var town = Main.World.Town;
+        Check(town.LocalSlot == 0 && town.Lots[0].Mine && town.DoorOutside != null, "anfitrião fica com a casa de sempre (lote 0)");
+        Check(town.Lots[1].Owner == "Amigo" && !town.Lots[1].Mine && town.Lots[1].OtherDoor != null, $"casa do convidado no lote 1 ({town.Lots[1].Owner})");
+        Check(town.Lots[1].Look?.Wall == 4 && town.Lots[1].Look.Flowers, "fachada escolhida pelo convidado chegou");
+        Check(gs.Data.CoopSlots.TryGetValue("Amigo", out int slotSaved) && slotSaved == 1, "lote do convidado fica guardado no save do anfitrião");
+        Check(string.IsNullOrEmpty(town.Lots[2].Owner) && string.IsNullOrEmpty(town.Lots[3].Owner), "outros lotes continuam vagos");
+        Check(await Until(() => town.Lots[1].Look?.Wall == 5, 20), "convidado reformou a casa: a fachada nova aparece aqui");
         gs.AddMoney(1000);
         gs.Data.UnlockedRegions.Add("depths");
         gs.RaiseAll();
@@ -75,6 +83,13 @@ public partial class NetTest : Node
             me.SetLook(0f, -0.15f);
             await ToSignal(GetTree().CreateTimer(1.5), Timer.SignalName.Timeout);
             GetViewport().GetTexture().GetImage().SavePng(shots.Substring(16) + "/57_coop_remote.png");
+            // as casas da vila: a minha, a do amigo e os lotes vagos
+            var back = me.GlobalPosition;
+            me.GlobalPosition = Town.PlazaCenter + new Vector3(3f, 0.2f, 0);
+            me.SetLook(-Mathf.Pi / 2 - 0.15f, -0.05f);
+            await ToSignal(GetTree().CreateTimer(1.5), Timer.SignalName.Timeout);
+            GetViewport().GetTexture().GetImage().SavePng(shots.Substring(16) + "/59_coop_lots.png");
+            me.GlobalPosition = back;
             GD.Print("[NetTest] foto salva");
         }
         // o anfitrião faz o cristal renascer: o convidado precisa ver
@@ -88,6 +103,7 @@ public partial class NetTest : Node
         Check(await Until(() => !crawler.Alive, 60), $"rastejante {crawler.NetId} morto pelo convidado morreu aqui");
         // espera o convidado terminar
         await Until(() => Main.Net.Remotes.Count == 0, 40);
+        Check(await Until(() => string.IsNullOrEmpty(town.Lots[1].Owner), 5), "convidado saiu: o lote dele fica vago");
     }
 
     async Task RunClient()
@@ -95,6 +111,7 @@ public partial class NetTest : Node
         await ToSignal(GetTree().CreateTimer(3.0), Timer.SignalName.Timeout);
         // visual do convidado (o anfitrião vai ver este boneco)
         GameState.Instance.Data.Look = new Appearance { Name = "Amigo", Skin = 3, HairStyle = 4, HairColor = 4, Shirt = 4, Pants = 3, Accent = 8, Hat = 4, Helmet = 3, Vest = true, Build = 2 };
+        GameState.Instance.Data.Facade = new HouseLook { Wall = 4, Roof = 3, Trim = 2, Door = 2, Flowers = true, Banner = 2, Fence = true };
         bool joined = false;
         Main.Net.Joined += () => joined = true;
         Main.Net.Join("127.0.0.1", Port);
@@ -102,6 +119,16 @@ public partial class NetTest : Node
         var gs = GameState.Instance;
         Check(gs.NetFollower && SaveSystem.SavePath.Contains("coop_"), "usa um save só de co-op (o de um jogador fica intacto)");
         Check(Main.Net.Remotes.Count == 1, "vê o anfitrião");
+        var town = Main.World.Town;
+        Check(town.LocalSlot == 1 && town.Lots[1].Mine && town.DoorOutside == town.Lots[1].Door && town.DoorOutside != null, $"minha casa é o lote 1 ({town.LocalSlot})");
+        Check(town.Lots[0].Owner == "Anfitriao" && town.Lots[0].OtherDoor != null && town.Lots[0].Door == null, $"casa do anfitrião no lote 0 ({town.Lots[0].Owner})");
+        Check(Town.Contains(town.LocalOutsidePoint) && town.LocalOutsidePoint.DistanceTo(Town.LotOrigin(1)) < 7f, "saindo de casa, apareço na frente do meu lote");
+        Check(gs.Data.Facade.Wall == 4, "minha fachada veio do save principal");
+        var reform = gs.Data.Facade.Clone();
+        reform.Wall = 5;
+        gs.Data.Facade = reform;
+        town.SetLot(town.LocalSlot, "Amigo", reform, true);
+        Main.Net.FacadeChanged(reform);
         Check(await Until(() => gs.Data.Money == 1000, 20), $"dinheiro do anfitrião chegou ({gs.Data.Money})");
         Check(await Until(() => gs.IsUnlocked("depths"), 20), "região aberta pelo anfitrião vale aqui");
         var k = TestCrystal;

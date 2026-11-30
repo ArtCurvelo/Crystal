@@ -54,6 +54,17 @@ public partial class ScreenshotTour : Node
             GameState.Instance.QuitClean();
             return;
         }
+        if (System.Linq.Enumerable.Contains(OS.GetCmdlineUserArgs(), "--shots-houselook"))
+        {
+            Main.HouseLookForTests.Edit(new HouseLook(), _ => { });
+            await Wait(0.8f);
+            await Shot("60_house_default");
+            Main.HouseLookForTests.Edit(new HouseLook { Wall = 4, Roof = 3, Trim = 2, Door = 2, Flowers = true, Banner = 2, Fence = true }, _ => { });
+            await Wait(0.8f);
+            await Shot("60_house_custom");
+            GameState.Instance.QuitClean();
+            return;
+        }
         if (System.Linq.Enumerable.Contains(OS.GetCmdlineUserArgs(), "--shots-news"))
         {
             Settings.Data.LastSeenChangelog = "";

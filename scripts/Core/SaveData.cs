@@ -37,6 +37,10 @@ public sealed class SaveData
     public List<string> Diaries { get; set; } = new();
     /// <summary>Visual do personagem (tela de criação no jogo novo e no painel da casa).</summary>
     public Appearance Look { get; set; } = new();
+    /// <summary>Fachada da casa (painel da casa → Visual da casa).</summary>
+    public HouseLook Facade { get; set; } = new();
+    /// <summary>Anfitrião do co-op: em que lote fica a casa de cada amigo (pelo nome), para não mudar de casa a cada partida.</summary>
+    public Dictionary<string, int> CoopSlots { get; set; } = new();
     /// <summary>Mapa: partes de cada região já vistas (id da região → bits em base64, ver ExploreMap). Fica ao renascer.</summary>
     public Dictionary<string, string> Explored { get; set; } = new();
     /// <summary>Etapa do ato 2 ("A Chave Falsa", ver StoryData). Fica ao renascer.</summary>
@@ -124,6 +128,9 @@ public sealed class SaveData
         Diaries = (Diaries ?? new()).Where(d => DiaryData.Of(d) != null).Distinct().ToList();
         if (Debt < 0) Debt = 0;
         Look ??= new Appearance();
+        Facade ??= new HouseLook();
+        Facade.Sanitize();
+        CoopSlots ??= new();
         Look.Sanitize();
         // uma missão aceita por vez
         bool seen = false;
@@ -340,5 +347,30 @@ public class Appearance
         Build = Math.Clamp(Build, 0, 2);
         Hat = Math.Clamp(Hat, 0, 4);
         HairStyle = Math.Clamp(HairStyle, 0, 4);
+    }
+}
+
+/// <summary>Visual da fachada da casa do jogador (índices nas paletas de World.PlayerLot). No co-op, os amigos veem.</summary>
+public class HouseLook
+{
+    public int Wall { get; set; }
+    public int Roof { get; set; }
+    public int Trim { get; set; }
+    public int Door { get; set; }
+    public bool Flowers { get; set; }
+    /// <summary>0 = sem bandeira; 1+ = cor da bandeira.</summary>
+    public int Banner { get; set; }
+    public bool Fence { get; set; }
+    public HouseLook Clone() => (HouseLook)MemberwiseClone();
+
+    /// <summary>Corrige valores fora da paleta (save editado ou de outra versão, ou vindo da rede).</summary>
+    public HouseLook Sanitize()
+    {
+        Wall = Math.Clamp(Wall, 0, World.PlayerLot.Walls.Length - 1);
+        Roof = Math.Clamp(Roof, 0, World.PlayerLot.Roofs.Length - 1);
+        Trim = Math.Clamp(Trim, 0, World.PlayerLot.Trims.Length - 1);
+        Door = Math.Clamp(Door, 0, World.PlayerLot.Doors.Length - 1);
+        Banner = Math.Clamp(Banner, 0, World.PlayerLot.Banners.Length);
+        return this;
     }
 }

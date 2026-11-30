@@ -697,3 +697,16 @@ Pedido do diretor: formações gigantes e vários minérios; depois, "vê se a d
 - Quando o jogo precisar de um modelo 3D: o Claude manda o prompt pronto, o diretor gera no site do Meshy, baixa o `.glb` e manda o arquivo. Anexar no chat ou subir em `assets/meshy/` pelo GitHub.
 - O Claude importa no Godot, ajusta escala, cores e polígonos, mede o desempenho e manda capturas comparando.
 - Atenção à licença do plano grátis (crédito ao Meshy; conferir uso comercial) antes de uma versão para vender.
+
+## 30/11/2026 — Multiplayer: 4 casas na vila (v0.34.0)
+- A fachada da casa saiu de `Town.BuildHouseExterior` e virou `PlayerLot`, montada em coordenadas locais com as paletas de `HouseLook`.
+  - `PlayerLot` é uma subclasse de `Node3D`, então o StaticBatcher não junta essas malhas: dá para remontar o lote a qualquer hora.
+- 3 lotes novos; a vila foi de raio 30 para 40 m e uma árvore mudou de lugar para não ficar na frente do lote 2.
+  - Só a casa de sempre tem luz no alpendre e fumaça na chaminé, para não pesar no notebook.
+- Os lotes novos têm colisão própria; o lote 0 usa as paredes do interior.
+- `Main.StartGame` chama `Town.SetupSolo`, e o `NetManager` distribui os lotes (`AssignSlot`, `PutLot`, `HouseUpdate`).
+- `RemotePlayer.SetState(..., hidden)`: o código de lugar 2 (dentro de casa) esconde o amigo de quem está fora.
+- Testes:
+  - `TestRunner`: lotes, porta, saída, casa de amigo, volta ao modo de um jogador, saneamento da fachada e save;
+  - `NetTest`: 33 verificações.
+- Tour: `--shots-houselook` e foto `59_coop_lots` no `--nettest-shots`.

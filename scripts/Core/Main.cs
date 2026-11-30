@@ -238,6 +238,16 @@ public partial class Main : Node
             GameState.Instance.SaveGame(true);
             GameState.Instance.Notify("Visual salvo", string.IsNullOrEmpty(look.Name) ? "" : look.Name, NotifyKind.Success);
         });
+        _houseLook = new HouseLookScreen();
+        AddChild(_houseLook);
+        _home.OnHouseLook = () => _houseLook.Edit(GameState.Instance.Data.Facade, look =>
+        {
+            GameState.Instance.Data.Facade = look;
+            GameState.Instance.SaveGame(true);
+            World.Town?.SetLot(World.Town.LocalSlot, GameState.Instance.Data.Look?.Name ?? "", look, true);
+            Net?.FacadeChanged(look);
+            GameState.Instance.Notify("Casa reformada", "A fachada na vila já está com o visual novo.", NotifyKind.Success);
+        });
         _home.Closed += ReturnToGameplay;
         AddChild(_home);
         _fade = new CanvasLayer { Layer = 60 };
@@ -581,6 +591,7 @@ public partial class Main : Node
         _shards.ClearAll();
         Events.ResetAll();
         Buildings.Rebuild();
+        World.Town?.SetupSolo(gs.Data.Look?.Name ?? "", gs.Data.Facade);
         foreach (var camp in World.GoblinCamps) camp.SyncState();
         if (Player == null)
         {
@@ -925,6 +936,8 @@ public partial class Main : Node
     public NetManager Net { get; private set; }
     MultiplayerScreen _multi;
     CharacterScreen _character;
+    HouseLookScreen _houseLook;
+    public HouseLookScreen HouseLookForTests => _houseLook;
     public CharacterScreen CharacterForTests => _character;
     MapScreen _map;
     DialogueScreen _dialogue;
@@ -1217,7 +1230,7 @@ public partial class Main : Node
         FadeThrough(() =>
         {
             if (toInside) PlaceTo(PlayerHouse.Origin + new Vector3(-1.9f, 0.1f, 1.4f), -Mathf.Pi / 2);
-            else PlaceTo(Town.HouseOutsidePoint, Town.HouseOutsideYaw);
+            else PlaceTo(World.Town.LocalOutsidePoint, World.Town.LocalOutsideYaw);
         });
     }
 
@@ -1248,13 +1261,13 @@ public partial class Main : Node
     /// <summary>Fecha qualquer janela e volta ao jogo (usado pelo tour de capturas).</summary>
     public void CloseAllForTour()
     {
-        foreach (var sc in new ModalScreen[] { _debug, _goblin, _choice, _missions, _forge, _diary, _map, _changelog, _character, _multi, _deepTravel, _home, _shop, _sell, _pause, _settings, _confirm, _codex, _help, _completion, _updateScreen, _backups })
+        foreach (var sc in new ModalScreen[] { _debug, _goblin, _choice, _missions, _forge, _diary, _map, _changelog, _character, _houseLook, _multi, _deepTravel, _home, _shop, _sell, _pause, _settings, _confirm, _codex, _help, _completion, _updateScreen, _backups })
             sc?.CloseSilently();
         GetTree().Paused = false;
         if (Player != null) Player.InputEnabled = true;
     }
 
-    bool AnyModal() => (_choice?.IsOpen ?? false) || (_missions?.IsOpen ?? false) || (_forge?.IsOpen ?? false) || (_diary?.IsOpen ?? false) || (_map?.IsOpen ?? false) || (_changelog?.IsOpen ?? false) || (_character?.IsOpen ?? false) || (_multi?.IsOpen ?? false) || (_deepTravel?.IsOpen ?? false) || StoryPlaying || _home.IsOpen || _shop.IsOpen || _sell.IsOpen || _pause.IsOpen || _settings.IsOpen || _confirm.IsOpen || _codex.IsOpen || _help.IsOpen || _completion.IsOpen || _updateScreen.IsOpen || _backups.IsOpen || (_debug?.IsOpen ?? false) || (_goblin?.IsOpen ?? false);
+    bool AnyModal() => (_choice?.IsOpen ?? false) || (_missions?.IsOpen ?? false) || (_forge?.IsOpen ?? false) || (_diary?.IsOpen ?? false) || (_map?.IsOpen ?? false) || (_changelog?.IsOpen ?? false) || (_character?.IsOpen ?? false) || (_houseLook?.IsOpen ?? false) || (_multi?.IsOpen ?? false) || (_deepTravel?.IsOpen ?? false) || StoryPlaying || _home.IsOpen || _shop.IsOpen || _sell.IsOpen || _pause.IsOpen || _settings.IsOpen || _confirm.IsOpen || _codex.IsOpen || _help.IsOpen || _completion.IsOpen || _updateScreen.IsOpen || _backups.IsOpen || (_debug?.IsOpen ?? false) || (_goblin?.IsOpen ?? false);
 
     public override void _Input(InputEvent e) => InputHints.Observe(e);
 
@@ -1295,6 +1308,7 @@ public partial class Main : Node
             GetViewport().SetInputAsHandled();
             if (_debug.IsOpen) { _debug.Close(); return; }
             if (_character?.IsOpen ?? false) { _character.Cancel(); return; }
+            if (_houseLook?.IsOpen ?? false) { _houseLook.Close(); return; }
             if (_multi?.IsOpen ?? false) { _multi.Close(); return; }
             if (_goblin.IsOpen) { _goblin.Close(); return; }
             if (_confirm.IsOpen) { _confirm.Close(); return; }
@@ -1323,6 +1337,7 @@ public partial class Main : Node
             GetViewport().SetInputAsHandled();
             if (_debug.IsOpen) _debug.Close();
             else if (_character?.IsOpen ?? false) _character.Cancel();
+            else if (_houseLook?.IsOpen ?? false) _houseLook.Close();
             else if (_multi?.IsOpen ?? false) _multi.Close();
             else if (_goblin.IsOpen) _goblin.Close();
             else if (_confirm.IsOpen) _confirm.Close();

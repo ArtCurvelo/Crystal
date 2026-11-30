@@ -40,7 +40,7 @@ public partial class Town
         Bench(c, 58.6f);
         // árvores de folha (as de copa colorida dão vida à praça)
         var rng = new Random(321);
-        foreach (var (x, z) in new[] { (-9.5f, 18f), (2.0f, 21.5f), (13.5f, 16f), (-20f, 2f), (-21f, -6f), (20.5f, 6.5f), (21f, -4f), (-10.5f, -21f), (6.5f, -19.5f), (-19.5f, 13.5f), (0.5f, -22.5f) })
+        foreach (var (x, z) in new[] { (-9.5f, 18f), (2.0f, 21.5f), (13.5f, 16f), (-20f, 2f), (-21f, -6f), (33f, -1f), (21f, -4f), (-10.5f, -21f), (6.5f, -19.5f), (-19.5f, 13.5f), (0.5f, -22.5f) })
             Tree(c + new Vector3(x, 0, z), rng);
         BramShack(c + new Vector3(-6.2f, 0, -18.6f));
         Altar = new SeedAltar { Name = "SeedAltar", Position = c };

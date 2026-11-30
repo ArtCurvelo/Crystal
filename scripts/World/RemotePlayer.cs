@@ -38,14 +38,14 @@ public partial class RemotePlayer : Node3D, IEnemyTarget
     }
 
     /// <summary>Estado recebido da rede (~15 por segundo): desliza até lá para não teleportar.</summary>
-    public void SetState(Vector3 pos, float yaw, int anim)
+    public void SetState(Vector3 pos, float yaw, int anim, bool hidden = false)
     {
         _from = _hasState ? GlobalPosition : pos;
         _target = pos;
         _yaw = yaw;
         _t = 0f;
         _hasState = true;
-        Visible = true;
+        Visible = !hidden;
         _body.Mode = anim == 2 ? Humanoid.Pose.Work : anim == 1 ? Humanoid.Pose.Walk : Humanoid.Pose.Idle;
     }
 

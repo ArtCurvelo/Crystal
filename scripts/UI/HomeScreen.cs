@@ -14,7 +14,7 @@ namespace CrystalExcavator.UI;
 /// </summary>
 public partial class HomeScreen : ModalScreen
 {
-    public Action OnSleep, OnCharacter;
+    public Action OnSleep, OnCharacter, OnHouseLook;
     Label _title, _money, _stats, _warn;
     Button _sleep, _tabHouse, _tabSkills;
     VBoxContainer _housePane, _skillPane;
@@ -110,9 +110,10 @@ public partial class HomeScreen : ModalScreen
         var bottom = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.End };
         bottom.AddThemeConstantOverride("separation", 10);
         Body.AddChild(bottom);
-        bottom.AddChild(UiTheme.Button("Visual do personagem", () => OnCharacter?.Invoke(), 260, 20));
-        bottom.AddChild(UiTheme.Button("Fechar", Close, 160, 20));
-        _sleep = UiTheme.Button("Dormir", () => OnSleep?.Invoke(), 360, 22);
+        bottom.AddChild(UiTheme.Button("Visual do personagem", () => OnCharacter?.Invoke(), 250, 20));
+        bottom.AddChild(UiTheme.Button("Visual da casa", () => OnHouseLook?.Invoke(), 200, 20));
+        bottom.AddChild(UiTheme.Button("Fechar", Close, 140, 20));
+        _sleep = UiTheme.Button("Dormir", () => OnSleep?.Invoke(), 300, 22);
         _sleep.AddThemeColorOverride("font_color", UiTheme.Gold);
         bottom.AddChild(_sleep);
 

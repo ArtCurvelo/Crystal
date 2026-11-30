@@ -1549,6 +1549,28 @@ public partial class TestRunner : Node
         Check(Town.Contains(town.ArrivePoint) && !PlayerHouse.Contains(town.ArrivePoint), "chegada do elevador fica na vila, fora de casa");
         Check(Town.Contains(Town.HouseOutsidePoint) && !PlayerHouse.Contains(Town.HouseOutsidePoint), "saída da casa fica na vila");
         Check(!Town.Contains(new Vector3(0, 0, 15f)), "a mina não é a vila");
+        // lotes dos jogadores (co-op): 4 casas, a de sempre é minha e as outras vagas
+        Check(town.Lots.Length == 4 && town.LocalSlot == 0 && town.Lots[0].Mine && town.DoorOutside == town.Lots[0].Door, "4 lotes; a casa de sempre é do jogador");
+        Check(Town.LotOrigin(0).DistanceTo(PlayerHouse.Origin) < 0.01f && Mathf.Abs(Town.LotYaw(0)) < 1e-4f, "lote 0 fica em cima do interior da casa");
+        for (int i = 1; i < 4; i++)
+        {
+            Check(string.IsNullOrEmpty(town.Lots[i].Owner) && town.Lots[i].Door == null, $"lote {i} começa vago");
+            Check(Town.Contains(Town.LotOrigin(i)) && !PlayerHouse.Contains(Town.LotOrigin(i)), $"lote {i} fica dentro da vila");
+            // a porta (lado -X local) olha para a praça
+            var front = Town.LotOrigin(i) + new Vector3(-1, 0, 0).Rotated(Vector3.Up, Town.LotYaw(i));
+            Check(front.DistanceTo(Town.PlazaCenter) < Town.LotOrigin(i).DistanceTo(Town.PlazaCenter) - 0.9f, $"porta do lote {i} de frente para a praça");
+            for (int j = 0; j < i; j++) Check(Town.LotOrigin(i).DistanceTo(Town.LotOrigin(j)) > 12f, $"lotes {j} e {i} não se encostam");
+        }
+        town.SetLot(2, "", null, true);
+        await Frames(2);
+        Check(town.LocalSlot == 2 && town.DoorOutside == town.Lots[2].Door && town.DoorOutside != null, "convidado no lote 2: a porta dele leva para casa");
+        Check(Town.Contains(town.LocalOutsidePoint) && town.LocalOutsidePoint.DistanceTo(Town.LotOrigin(2)) < 7f && !PlayerHouse.Contains(town.LocalOutsidePoint), "saindo de casa aparece na frente do lote 2");
+        town.SetLot(0, "Bia", new HouseLook { Wall = 3 }, false);
+        await Frames(2);
+        Check(town.Lots[0].Door == null && town.Lots[0].OtherDoor != null && town.Lots[0].OtherDoor.GetPrompt().Contains("Bia"), "casa de amigo mostra de quem é e não abre");
+        town.SetupSolo("Eu", new HouseLook { Flowers = true });
+        await Frames(2);
+        Check(town.LocalSlot == 0 && town.Lots[0].Mine && town.Lots[0].Look.Flowers && string.IsNullOrEmpty(town.Lots[2].Owner), "jogo de um jogador volta para a casa de sempre");
         // chão firme na chegada (o jogador não cai)
         var space = town.GetWorld3D().DirectSpaceState;
         var hit = space.IntersectRay(PhysicsRayQueryParameters3D.Create(town.ArrivePoint + Vector3.Up * 2f, town.ArrivePoint + Vector3.Down * 3f, PlayerController.WorldLayer));
@@ -1862,6 +1884,14 @@ public partial class TestRunner : Node
 
     void TestAppearance()
     {
+        var hl = new HouseLook { Wall = 99, Roof = -2, Trim = 50, Door = 7, Banner = 77 }.Sanitize();
+        Check(hl.Wall == CrystalExcavator.World.PlayerLot.Walls.Length - 1 && hl.Roof == 0 && hl.Door == CrystalExcavator.World.PlayerLot.Doors.Length - 1 && hl.Banner == CrystalExcavator.World.PlayerLot.Banners.Length, "fachada da casa saneada");
+        var sd = new SaveData { Facade = null, CoopSlots = null };
+        sd.Sanitize();
+        Check(sd.Facade != null && sd.CoopSlots != null, "save antigo ganha fachada e lotes do co-op");
+        var json = System.Text.Json.JsonSerializer.Serialize(new SaveData { Facade = new HouseLook { Wall = 2, Fence = true }, CoopSlots = new() { ["Bia"] = 3 } });
+        var backHl = System.Text.Json.JsonSerializer.Deserialize<SaveData>(json);
+        Check(backHl.Facade.Wall == 2 && backHl.Facade.Fence && backHl.CoopSlots["Bia"] == 3, "fachada e lotes do co-op ficam no save");
         var a = new Appearance { Name = "  Um nome comprido demais para caber aqui  ", Hat = 99, Height = -3, Build = 7, HairStyle = 12 };
         a.Sanitize();
         Check(a.Name.Length <= 20 && a.Hat == 4 && a.Height == 0 && a.Build == 2 && a.HairStyle == 4, "visual do personagem saneado");

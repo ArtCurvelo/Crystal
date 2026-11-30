@@ -36,6 +36,9 @@ public partial class NetManager : Node
     ENetMultiplayerPeer _peer;
     readonly Dictionary<int, RemotePlayer> _remotes = new();
     readonly Dictionary<int, (string name, string look)> _info = new();
+    /// <summary>Lote da vila de cada jogador remoto (o anfitrião fica no 0) e a fachada dele.</summary>
+    readonly Dictionary<int, int> _slotOf = new();
+    readonly Dictionary<int, string> _facadeOf = new();
     long _lastMoney, _lastDebt;
     string _lastRegions = "";
     int _lastStory;
@@ -106,6 +109,8 @@ public partial class NetManager : Node
         foreach (var r in _remotes.Values) if (IsInstanceValid(r)) r.QueueFree();
         _remotes.Clear();
         _info.Clear();
+        _slotOf.Clear();
+        _facadeOf.Clear();
         _welcomed = false;
         if (GameState.Instance != null) GameState.Instance.NetFollower = false;
         Crystal.NetFollower = false;
@@ -127,7 +132,7 @@ public partial class NetManager : Node
     {
         SetStatus(Loc.T("Conectado. Recebendo o mundo..."));
         var me = MyAppearance();
-        RpcId(1, MethodName.Hello, Version, string.IsNullOrWhiteSpace(me.Name) ? Loc.T("Escavador") : me.Name, JsonSerializer.Serialize(me), Main?.World?.Crystals.Count ?? 0);
+        RpcId(1, MethodName.Hello, Version, string.IsNullOrWhiteSpace(me.Name) ? Loc.T("Escavador") : me.Name, JsonSerializer.Serialize(me), JsonSerializer.Serialize(MyFacade()), Main?.World?.Crystals.Count ?? 0);
     }
 
     /// <summary>O visual do jogador vem do save principal (o de um jogador).</summary>
@@ -145,8 +150,75 @@ public partial class NetManager : Node
         finally { SaveSystem.SavePath = path; }
     }
 
+    /// <summary>A fachada da casa: a do jogo em andamento (anfitrião, ou convidado já dentro); antes de entrar, a do save principal.</summary>
+    HouseLook MyFacade()
+    {
+        var gs = GameState.Instance;
+        if ((IsHost || _welcomed || !string.IsNullOrEmpty(gs?.Data?.Look?.Name)) && gs?.Data?.Facade != null) return gs.Data.Facade;
+        var path = SaveSystem.SavePath;
+        try { return SaveSystem.Load(out _)?.Facade ?? gs?.Data?.Facade ?? new HouseLook(); }
+        catch { return new HouseLook(); }
+        finally { SaveSystem.SavePath = path; }
+    }
+
+    static HouseLook ParseFacade(string json)
+    {
+        try { return (JsonSerializer.Deserialize<HouseLook>(json ?? "") ?? new HouseLook()).Sanitize(); } catch { return new HouseLook(); }
+    }
+
+    /// <summary>Anfitrião: lote para quem entra (o mesmo da última vez, pelo nome, se estiver livre; senão o primeiro livre).</summary>
+    int AssignSlot(string name)
+    {
+        var used = new HashSet<int>(_slotOf.Values) { 0 };
+        var map = GameState.Instance.Data.CoopSlots;
+        int slot = map.TryGetValue(name, out int s) && s >= 1 && s <= 3 && !used.Contains(s) ? s : -1;
+        for (int i = 1; slot < 0 && i <= 3; i++) if (!used.Contains(i)) slot = i;
+        if (slot < 0) slot = 1;
+        map[name] = slot;
+        return slot;
+    }
+
+    void PutLot(int id, string name, int slot, string facadeJson)
+    {
+        _slotOf[id] = slot;
+        _facadeOf[id] = facadeJson;
+        Main?.World?.Town?.SetLot(slot, name, ParseFacade(facadeJson), false);
+    }
+
+    /// <summary>Lote ocupado por um jogador (o deste computador ou o de um remoto), para os testes.</summary>
+    public int SlotOfPeer(int id) => id == Multiplayer.GetUniqueId() ? Main?.World?.Town?.LocalSlot ?? -1 : _slotOf.TryGetValue(id, out int s) ? s : -1;
+
+    /// <summary>O jogador reformou a casa: os outros veem a fachada nova.</summary>
+    public void FacadeChanged(HouseLook look)
+    {
+        if (_peer == null || !(_welcomed || IsHost)) return;
+        string json = JsonSerializer.Serialize(look);
+        int slot = Main?.World?.Town?.LocalSlot ?? 0;
+        if (IsHost) Rpc(MethodName.HouseUpdate, Multiplayer.GetUniqueId(), slot, json);
+        else RpcId(1, MethodName.HouseUpdate, Multiplayer.GetUniqueId(), slot, json);
+    }
+
+    public int HouseUpdatesReceived { get; private set; }
+
     [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    void Hello(string version, string name, string lookJson, int crystals)
+    void HouseUpdate(int owner, int slot, string json)
+    {
+        int sender = Multiplayer.GetRemoteSenderId();
+        if (IsHost)
+        {
+            // só aceita a casa de quem mandou, e repassa para os outros
+            if (owner != sender || !_slotOf.TryGetValue(sender, out int real) || real != slot) return;
+            foreach (var other in _info.Keys) if (other != sender) RpcId(other, MethodName.HouseUpdate, owner, slot, json);
+        }
+        else if (sender != 1) return;
+        if (owner == Multiplayer.GetUniqueId()) return;
+        HouseUpdatesReceived++;
+        string name = _remotes.TryGetValue(owner, out var r) ? r.PlayerName : "";
+        PutLot(owner, name, slot, json);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void Hello(string version, string name, string lookJson, string facadeJson, int crystals)
     {
         if (!IsHost) return;
         int id = Multiplayer.GetRemoteSenderId();
@@ -154,6 +226,7 @@ public partial class NetManager : Node
         if (crystals != (Main?.World?.Crystals.Count ?? 0)) { RpcId(id, MethodName.Refused, Loc.T("Os mundos não batem (versões diferentes?).")); return; }
         if (_remotes.Count >= MaxPlayers - 1) { RpcId(id, MethodName.Refused, Loc.T("A partida está cheia (4 jogadores).")); return; }
         _info[id] = (name, lookJson);
+        int slot = AssignSlot(name);
         // estado compartilhado + quem já está na partida
         var w = new Welcome
         {
@@ -164,13 +237,16 @@ public partial class NetManager : Node
             Changed = Main.World.Crystals.Where(c => c.State == Crystal.CrystalState.Active).Select(c => c.Index + ":" + c.Material.Id).ToList(),
             HostName = MyAppearance().Name, HostLook = JsonSerializer.Serialize(MyAppearance()),
             Others = _info.Where(kv => kv.Key != id).Select(kv => $"{kv.Key}|{kv.Value.name}|{kv.Value.look}").ToList(),
+            YourSlot = slot, HostFacade = JsonSerializer.Serialize(MyFacade()),
+            Lots = _info.Where(kv => kv.Key != id && _slotOf.ContainsKey(kv.Key)).Select(kv => $"{kv.Key}|{_slotOf[kv.Key]}|{_facadeOf[kv.Key]}").ToList(),
             DeadEnemies = Main.World.Enemies?.Enemies.Where(e => !e.Alive && !e.Temporary).Select(e => e.NetId).ToList() ?? new(),
             BossAwake = Main.World.Enemies?.Boss is { } b && !b.Dormant,
         };
         RpcId(id, MethodName.Welcomed, JsonSerializer.Serialize(w));
         // os outros ficam sabendo do novo
-        foreach (var other in _info.Keys) if (other != id) RpcId(other, MethodName.PlayerJoined, id, name, lookJson);
+        foreach (var other in _info.Keys) if (other != id) RpcId(other, MethodName.PlayerJoined, id, name, lookJson, slot, facadeJson);
         SpawnRemote(id, name, lookJson);
+        PutLot(id, name, slot, facadeJson);
         GameState.Instance.Notify(Loc.F("{0} entrou na partida", name), Loc.F("Jogadores: {0}/{1}", PlayerCount, MaxPlayers), NotifyKind.Success);
     }
 
@@ -190,6 +266,10 @@ public partial class NetManager : Node
         public List<string> Others { get; set; } = new();
         public List<int> DeadEnemies { get; set; } = new();
         public bool BossAwake { get; set; }
+        public int YourSlot { get; set; } = 1;
+        public string HostFacade { get; set; } = "";
+        /// <summary>"id|lote|fachada" de quem já estava na partida (fora o anfitrião).</summary>
+        public List<string> Lots { get; set; } = new();
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
@@ -202,11 +282,13 @@ public partial class NetManager : Node
         // o progresso pessoal do convidado nesta partida fica num save só de co-op
         _savedPath ??= SaveSystem.SavePath;
         var look = MyAppearance();
+        var facade = MyFacade();
         SaveSystem.SavePath = $"user://coop_{Sanitize(w.HostName)}.json";
         bool resume = SaveSystem.HasSave();
         Main.StartGame(resume);
         var gs = GameState.Instance;
         gs.Data.Look = look;
+        gs.Data.Facade = facade;
         gs.NetFollower = true;
         Crystal.NetFollower = true;
         ApplyShared(w.Money, w.Debt, w.Regions, w.Story);
@@ -227,6 +309,20 @@ public partial class NetManager : Node
             var p = o.Split('|', 3);
             if (p.Length == 3 && int.TryParse(p[0], out int oid)) SpawnRemote(oid, p[1], p[2]);
         }
+        // casas da vila: a do anfitrião no lote 0, a minha no lote que ele deu, as dos outros onde estiverem
+        var town = Main.World.Town;
+        if (town != null)
+        {
+            for (int i = 0; i < town.Lots.Length; i++) town.SetLot(i, "", null, false);
+            town.SetLot(Math.Clamp(w.YourSlot, 1, 3), look.Name, facade, true);
+            PutLot(1, string.IsNullOrEmpty(w.HostName) ? Loc.T("Anfitrião") : w.HostName, 0, w.HostFacade);
+            foreach (var l in w.Lots)
+            {
+                var p = l.Split('|', 3);
+                if (p.Length == 3 && int.TryParse(p[0], out int lid) && int.TryParse(p[1], out int ls))
+                    PutLot(lid, _remotes.TryGetValue(lid, out var rr) ? rr.PlayerName : "", ls, p[2]);
+            }
+        }
         _welcomed = true;
         SnapshotShared();
         SetStatus(Loc.F("Você entrou na partida de {0}.", string.IsNullOrEmpty(w.HostName) ? Loc.T("Anfitrião") : w.HostName));
@@ -241,9 +337,10 @@ public partial class NetManager : Node
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    void PlayerJoined(int id, string name, string lookJson)
+    void PlayerJoined(int id, string name, string lookJson, int slot, string facadeJson)
     {
         SpawnRemote(id, name, lookJson);
+        PutLot(id, name, slot, facadeJson);
         GameState.Instance?.Notify(Loc.F("{0} entrou na partida", name), "", NotifyKind.Success);
     }
 
@@ -254,6 +351,8 @@ public partial class NetManager : Node
         int i = (int)id;
         string name = _info.TryGetValue(i, out var inf) ? inf.name : _remotes.TryGetValue(i, out var r) ? r.PlayerName : "?";
         _info.Remove(i);
+        _facadeOf.Remove(i);
+        if (_slotOf.Remove(i, out int lot)) Main?.World?.Town?.SetLot(lot, "", null, false);
         if (_remotes.TryGetValue(i, out var rp)) { if (IsInstanceValid(rp)) rp.QueueFree(); _remotes.Remove(i); }
         if (_welcomed) GameState.Instance?.Notify(Loc.F("{0} saiu da partida", name), "", NotifyKind.Info);
     }
@@ -332,7 +431,7 @@ public partial class NetManager : Node
             _sendT = 1f / 15f;
             var p = Main.Player;
             int anim = p.MiningNow ? 2 : new Vector2(p.Velocity.X, p.Velocity.Z).Length() > 0.6f ? 1 : 0;
-            Rpc(MethodName.PlayerState, p.GlobalPosition, p.Yaw, anim, Main.PlayerInTown ? 1 : 0, p.Hp);
+            Rpc(MethodName.PlayerState, p.GlobalPosition, p.Yaw, anim, PlayerHouse.Contains(p.GlobalPosition) ? 2 : Main.PlayerInTown ? 1 : 0, p.Hp);
         }
     }
 
@@ -397,7 +496,9 @@ public partial class NetManager : Node
     void PlayerState(Vector3 pos, float yaw, int anim, int place, float hp)
     {
         int id = Multiplayer.GetRemoteSenderId();
-        if (_remotes.TryGetValue(id, out var r) && IsInstanceValid(r)) { r.SetState(pos, yaw, anim); r.SetHp(hp); }
+        // dentro de casa: o interior é o mesmo para todos, então quem está lá só aparece para quem também está em casa
+        bool hide = place == 2 && !(Main?.Player != null && PlayerHouse.Contains(Main.Player.GlobalPosition));
+        if (_remotes.TryGetValue(id, out var r) && IsInstanceValid(r)) { r.SetState(pos, yaw, anim, hide); r.SetHp(hp); }
     }
 
     // =================================================================== depósitos

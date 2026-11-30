@@ -13,6 +13,12 @@ public static class ChangelogData
 {
     public static readonly List<ChangelogEntry> All = new()
     {
+        new("0.34.0", "30/11/2026", "Quatro casas na vila", new[]
+        {
+            "A vila cresceu: além da sua casa, há três lotes para os amigos do multijogador, cada um com a casa do dono e o nome na placa.",
+            "Painel da casa → Visual da casa: escolha as cores da parede, do telhado, da madeira e da porta, floreira, bandeira e cerquinha.",
+            "Os amigos veem a sua casa como você deixou; quem volta para a mesma partida ganha o mesmo lote.",
+        }),
         new("0.33.0", "30/11/2026", "Lutem juntos nas Profundezas", new[]
         {
             "No multijogador, os inimigos agora são os mesmos para todos: vocês veem os mesmos monstros, eles atacam quem estiver mais perto e os golpes de qualquer um valem.",
