@@ -81,6 +81,11 @@ public partial class NetTest : Node
         await ToSignal(GetTree().CreateTimer(1.0), Timer.SignalName.Timeout);
         k.DebugRespawnNow();
         Check(await Until(() => k.State == Crystal.CrystalState.Active, 10), "cristal renasceu aqui");
+        // inimigos: o convidado desce às Profundezas sozinho (o anfitrião continua na mina)
+        var em = Main.World.Enemies;
+        var crawler = em.Enemies.First(e => e.Def.Kind == EnemyKind.Crawler && !e.Temporary);
+        Check(await Until(() => remote.GlobalPosition.DistanceTo(crawler.Home) < 20f, 40), "convidado chegou perto do rastejante");
+        Check(await Until(() => !crawler.Alive, 60), $"rastejante {crawler.NetId} morto pelo convidado morreu aqui");
         // espera o convidado terminar
         await Until(() => Main.Net.Remotes.Count == 0, 40);
     }
@@ -108,6 +113,16 @@ public partial class NetTest : Node
         Check(await Until(() => k.State == Crystal.CrystalState.Active, 30), "cristal renasceu quando o anfitrião mandou");
         var host = Main.Net.Remotes.Values.First();
         Check(host.Visible, "o anfitrião aparece aqui");
+        // inimigos
+        var em = Main.World.Enemies;
+        Check(em.NetFollower, "inimigos seguem o anfitrião");
+        var crawler = em.Enemies.First(e => e.Def.Kind == EnemyKind.Crawler && !e.Temporary);
+        Main.Player.GlobalPosition = crawler.Home + new Vector3(2.5f, 1f, 0);
+        Check(await Until(() => Main.Net.EnemyStatesReceived > 5, 20), $"recebe o movimento dos inimigos ({Main.Net.EnemyStatesReceived})");
+        Check(await Until(() => Main.Player.Hp < 100f, 30), $"o rastejante do anfitrião atacou este jogador (vida {Main.Player.Hp:0})");
+        crawler.TakeHit(1e9f, Main.Player.GlobalPosition, 0f);
+        Check(await Until(() => !crawler.Alive, 15), "golpe deste jogador matou o rastejante (pelo anfitrião)");
+        Check(await Until(() => Main.Net.DropsReceived > 0, 10), "fragmentos do rastejante vieram para quem matou");
         await ToSignal(GetTree().CreateTimer(4.0), Timer.SignalName.Timeout);
     }
 }

@@ -13,8 +13,23 @@ namespace CrystalExcavator.World;
 /// avisa antes de golpear (brilho + pose) e larga fragmentos ao morrer. Volta para casa se for longe demais e
 /// renasce depois de um tempo, quando o jogador não está olhando.
 /// </summary>
+/// <summary>Quem um inimigo pode perseguir e ferir: o jogador daqui ou (no anfitrião) um amigo da partida.</summary>
+public interface IEnemyTarget
+{
+    Vector3 GlobalPosition { get; }
+    float Hp { get; }
+    void TakeDamage(float amount, Vector3 from);
+}
+
 public partial class Enemy : CharacterBody3D
 {
+    /// <summary>Identificação na rede (os de sempre: ordem em que o mundo os cria; crias: número dado pelo anfitrião).</summary>
+    public int NetId;
+    /// <summary>Quem deu o último golpe (0 = este computador): recebe os fragmentos.</summary>
+    public int LastHitBy;
+    Vector3 _netPos, _netFrom;
+    float _netYaw, _netT = 1f;
+    int _netMode;
     public const uint EnemyLayer = 32;
     public enum State { Idle, Chase, Windup, Recover, Hurt, Dead }
 
@@ -340,9 +355,21 @@ public partial class Enemy : CharacterBody3D
 
     // ------------------------------------------------------------------ dano
     /// <summary>Leva um golpe: pisca, é empurrado e, ao zerar, morre largando fragmentos.</summary>
-    public bool TakeHit(float dmg, Vector3 from, float knockback)
+    public bool TakeHit(float dmg, Vector3 from, float knockback, int byPeer = 0)
     {
         if (!Alive) return false;
+        if (Manager != null && Manager.NetFollower)
+        {
+            // convidado: mostra o golpe e pede ao anfitrião (que tem a vida de verdade)
+            _flash = 1f; _barShow = 6f;
+            var pushF = GlobalPosition - from; pushF.Y = 0;
+            Effects.Instance?.Hit(GlobalPosition + Vector3.Up * 0.8f * Def.Scale, pushF.Normalized(), _glowMat.AlbedoColor);
+            Effects.Instance?.FloatText(GlobalPosition + Vector3.Up * (1.4f * Def.Scale + 0.4f), GameState.FormatNumber(dmg), new Color(1f, 0.9f, 0.5f), 1.1f);
+            Audio.AudioManager.Instance?.Play("thud", -6f, 1.2f, 0.15f);
+            Manager.RequestHit?.Invoke(this, dmg, from, knockback);
+            return true;
+        }
+        LastHitBy = byPeer;
         Hp -= dmg;
         _flash = 1f;
         _barShow = 6f;
@@ -366,9 +393,15 @@ public partial class Enemy : CharacterBody3D
         Effects.Instance?.Burst(GlobalPosition + Vector3.Up * 0.6f * Def.Scale, _glowMat.AlbedoColor, 1.4f * Def.Scale);
         Audio.AudioManager.Instance?.Play("break", -2f, 0.8f, 0.1f);
         var drop = GameData.Mat(Def.Drop);
-        if (drop != null) Manager?.SpawnShards?.Invoke(drop, GlobalPosition + Vector3.Up * 0.6f, _rng.Next(Def.DropMin, Def.DropMax + 1));
+        // fragmentos para quem matou (no co-op, um amigo recebe no computador dele)
+        void Give(MaterialDef m, Vector3 at, int n)
+        {
+            if (LastHitBy != 0 && Manager?.SendDrops != null) Manager.SendDrops(LastHitBy, m, at, n);
+            else Manager?.SpawnShards?.Invoke(m, at, n);
+        }
+        if (drop != null) Give(drop, GlobalPosition + Vector3.Up * 0.6f, _rng.Next(Def.DropMin, Def.DropMax + 1));
         if (Def.RareDrop != null && _rng.NextDouble() < Def.RareChance && GameData.Mat(Def.RareDrop) is { } rare)
-            Manager?.SpawnShards?.Invoke(rare, GlobalPosition + Vector3.Up * 0.8f, 1);
+            Give(rare, GlobalPosition + Vector3.Up * 0.8f, 1);
         if (Def.SplitInto != null && EnemyData.Of(Def.SplitInto) is { } child)
             for (int i = 0; i < Def.SplitCount; i++)
             {
@@ -376,8 +409,54 @@ public partial class Enemy : CharacterBody3D
                 Manager?.SpawnTemporary(child, GlobalPosition + new Vector3(Mathf.Cos(a), 0.3f, Mathf.Sin(a)) * 1.2f);
             }
         Manager?.OnKilled(this);
+        Manager?.Died?.Invoke(this);
         if (Temporary) QueueFree();
     }
+
+    // ------------------------------------------------------------------ multijogador (convidado)
+    /// <summary>Estado vindo do anfitrião (~10 por segundo).</summary>
+    public void NetState(Vector3 pos, float yaw, float hp, int mode)
+    {
+        if (Mode == State.Dead && mode != (int)State.Dead) { Mode = State.Idle; Visible = true; CollisionLayer = EnemyLayer; GlobalPosition = pos; }
+        if (Mode == State.Dead) return;
+        if (hp < Hp - 0.5f) _barShow = 6f;
+        Hp = hp;
+        _netFrom = GlobalPosition; _netPos = pos; _netYaw = yaw; _netT = 0f;
+        _netMode = mode;
+        Mode = (State)Mathf.Clamp(mode, 0, (int)State.Hurt);
+    }
+
+    /// <summary>Morreu no anfitrião: some aqui (os fragmentos vêm à parte, para quem matou).</summary>
+    public void NetDie(bool silent = false)
+    {
+        if (Mode == State.Dead) return;
+        if (silent) { Mode = State.Dead; Hp = 0; Visible = false; CollisionLayer = 0; return; }
+        Mode = State.Dead;
+        Hp = 0;
+        Visible = false;
+        CollisionLayer = 0;
+        Effects.Instance?.Burst(GlobalPosition + Vector3.Up * 0.6f * Def.Scale, _glowMat.AlbedoColor, 1.4f * Def.Scale);
+        Audio.AudioManager.Instance?.Play("break", -2f, 0.8f, 0.1f);
+        Manager?.OnKilled(this);
+        if (Temporary) QueueFree();
+    }
+
+    void FollowerProcess(float dt)
+    {
+        if (Mode == State.Dead) return;
+        _t += dt;
+        _netT = Mathf.Min(1f, _netT + dt * 10f);
+        var before = GlobalPosition;
+        if (_netPos != Vector3.Zero) GlobalPosition = _netFrom.Lerp(_netPos, _netT);
+        Rotation = new Vector3(0, Mathf.LerpAngle(Rotation.Y, _netYaw, Mathf.Min(1f, dt * 10f)), 0);
+        _flash = Mathf.Max(0, _flash - dt * 5f);
+        _skinMat.EmissionEnergyMultiplier = _flash * 2.5f;
+        if (_barShow > 0) { _barShow -= dt; _bar.Visible = true; _barFill.Scale = new Vector3(Mathf.Max(0.01f, Hp / Def.Hp), 1, 1); _barFill.Position = new Vector3(-(1f - Hp / Def.Hp) * 0.5f, 0, 0.001f); }
+        else _bar.Visible = false;
+        Animate(dt, (GlobalPosition - before).Length() / Mathf.Max(dt, 0.001f));
+    }
+
+    public float NetYaw => Rotation.Y;
 
     /// <summary>Chefão já derrotado em outra sessão: some sem largar nada.</summary>
     public void Retire()
@@ -404,7 +483,8 @@ public partial class Enemy : CharacterBody3D
     public override void _PhysicsProcess(double delta)
     {
         float dt = (float)delta;
-        var player = Manager?.Player;
+        if (Manager != null && Manager.NetFollower) { FollowerProcess(dt); return; }
+        var player = Manager?.TargetFor(this);
         if (Mode == State.Dead)
         {
             _respawn -= dt;
@@ -414,7 +494,7 @@ public partial class Enemy : CharacterBody3D
         // longe do jogador: dorme (economiza CPU)
         float pd = player != null ? player.GlobalPosition.DistanceTo(GlobalPosition) : 999f;
         // ocioso e longe (fora da vista, atrás das paredes): não passeia
-        if (pd > 60f || (Mode == State.Idle && pd > 35f && !Def.Boss) || !IsVisibleInTree()) return;
+        if (pd > 60f || (Mode == State.Idle && pd > 35f && !Def.Boss) || !(Manager?.IsActive(Def.Region) ?? IsVisibleInTree())) return;
         _t += dt;
         _flash = Mathf.Max(0, _flash - dt * 5f);
         _skinMat.EmissionEnergyMultiplier = _flash * 2.5f;
@@ -503,7 +583,7 @@ public partial class Enemy : CharacterBody3D
         return true;
     }
 
-    void Strike(PlayerController player)
+    void Strike(IEnemyTarget player)
     {
         if (player == null || player.Hp <= 0) return;
         if (Def.Boss && _attack == 1)
@@ -639,6 +719,37 @@ public partial class EnemyManager : Node3D
     public Action<MaterialDef, Vector3, int> SpawnShards;
     public Func<float> DamageTakenMultiplier;
     public event Action<Enemy> Killed;
+
+    // ---- multijogador
+    /// <summary>Convidado: os inimigos só mostram o que o anfitrião manda.</summary>
+    public bool NetFollower;
+    /// <summary>Anfitrião: os amigos da partida também podem ser alvos.</summary>
+    public Func<IEnumerable<IEnemyTarget>> ExtraTargets;
+    /// <summary>Convidado acertou um inimigo: vai para o anfitrião.</summary>
+    public Action<Enemy, float, Vector3, float> RequestHit;
+    /// <summary>Anfitrião: fragmentos de um inimigo morto por um amigo vão para o computador dele.</summary>
+    public Action<int, MaterialDef, Vector3, int> SendDrops;
+    public Action<Enemy> Died;
+    public Action<Enemy> TemporarySpawned;
+    public Action<Vector3, Vector3, float, float, Color> Fired;
+    readonly Dictionary<int, Enemy> _byNetId = new();
+    int _nextTempId = 100000;
+    public Enemy ByNetId(int id) => _byNetId.TryGetValue(id, out var e) && IsInstanceValid(e) ? e : null;
+
+    /// <summary>Alvo do inimigo: o jogador vivo mais perto (o daqui ou um amigo da partida).</summary>
+    public IEnemyTarget TargetFor(Enemy e)
+    {
+        IEnemyTarget best = Player != null && Player.Hp > 0 ? Player : null;
+        float bd = best != null ? best.GlobalPosition.DistanceSquaredTo(e.GlobalPosition) : float.MaxValue;
+        if (ExtraTargets != null)
+            foreach (var t in ExtraTargets())
+            {
+                if (t == null || t.Hp <= 0) continue;
+                float d = t.GlobalPosition.DistanceSquaredTo(e.GlobalPosition);
+                if (d < bd) { bd = d; best = t; }
+            }
+        return best ?? Player;
+    }
     PhysicsRayQueryParameters3D _ray;
 
     readonly Dictionary<string, Node3D> _groups = new();
@@ -653,17 +764,42 @@ public partial class EnemyManager : Node3D
         return g;
     }
 
+    string _shown;
+    readonly HashSet<string> _netActive = new();
+    readonly Dictionary<string, bool> _groupActive = new();
+
+    /// <summary>Área que aparece para quem joga neste computador.</summary>
     public void ShowOnly(string region)
+    {
+        _shown = region;
+        _showCalled = true;
+        foreach (var kv in _groups) if (kv.Value.Visible != (kv.Key == region)) kv.Value.Visible = kv.Key == region;
+        RefreshActive();
+    }
+
+    /// <summary>Anfitrião: áreas onde há amigos da partida (os inimigos de lá continuam agindo mesmo sem aparecer aqui).</summary>
+    public void SetNetActive(IEnumerable<string> regions)
+    {
+        _netActive.Clear();
+        foreach (var r in regions) if (r != null) _netActive.Add(r);
+        RefreshActive();
+    }
+
+    /// <summary>Antes de a área visível ser definida (ShowOnly nunca chamado), tudo age, como antes.</summary>
+    public bool IsActive(string region) => _shown == null && !_showCalled || region == _shown || _netActive.Contains(region ?? "");
+    bool _showCalled;
+
+    void RefreshActive()
     {
         foreach (var kv in _groups)
         {
-            bool v = kv.Key == region;
-            if (kv.Value.Visible == v) continue;
-            kv.Value.Visible = v;
-            // área escondida: os vivos dormem de vez; os mortos continuam contando para renascer
+            bool on = IsActive(kv.Key);
+            if (_groupActive.TryGetValue(kv.Key, out var was) && was == on) continue;
+            _groupActive[kv.Key] = on;
+            // área parada: os vivos dormem de vez; os mortos continuam contando para renascer
             foreach (Node c in kv.Value.GetChildren())
-                if (c is Enemy e) e.SetPhysicsProcess(v || e.Mode == Enemy.State.Dead);
-            SetBodiesProcess(kv.Value, v);
+                if (c is Enemy e) e.SetPhysicsProcess(on || e.Mode == Enemy.State.Dead);
+            SetBodiesProcess(kv.Value, kv.Value.Visible);
         }
     }
 
@@ -679,25 +815,36 @@ public partial class EnemyManager : Node3D
 
     public Enemy Spawn(EnemyDef def, Vector3 pos, int seed)
     {
-        var e = new Enemy(def, pos, seed) { Manager = this, Name = $"Enemy_{def.Id}_{Enemies.Count}" };
+        var e = new Enemy(def, pos, seed) { Manager = this, Name = $"Enemy_{def.Id}_{Enemies.Count}", NetId = Enemies.Count };
         Group(def.Region).AddChild(e);
         Enemies.Add(e);
+        _byNetId[e.NetId] = e;
         return e;
     }
 
     public void OnKilled(Enemy e) => Killed?.Invoke(e);
 
     /// <summary>Filhote de divisão: nasce já perseguindo e some ao morrer.</summary>
-    public Enemy SpawnTemporary(EnemyDef def, Vector3 pos)
+    public Enemy SpawnTemporary(EnemyDef def, Vector3 pos, int netId = -1)
     {
-        var e = new Enemy(def, pos, Enemies.Count * 31 + 5) { Manager = this, Temporary = true, Name = $"Enemy_{def.Id}_t{Enemies.Count}" };
+        if (NetFollower && netId < 0) return null; // no convidado as crias vêm do anfitrião
+        var e = new Enemy(def, pos, Enemies.Count * 31 + 5) { Manager = this, Temporary = true, Name = $"Enemy_{def.Id}_t{Enemies.Count}", NetId = netId >= 0 ? netId : _nextTempId++ };
         Group(def.Region).AddChild(e);
         Enemies.Add(e);
-        e.TreeExiting += () => Enemies.Remove(e);
+        _byNetId[e.NetId] = e;
+        e.TreeExiting += () => { Enemies.Remove(e); _byNetId.Remove(e.NetId); };
+        if (netId < 0) TemporarySpawned?.Invoke(e);
         return e;
     }
 
     public void Fire(Vector3 from, Vector3 to, float speed, float damage, Color color)
+    {
+        Fired?.Invoke(from, to, speed, damage, color);
+        FireLocal(from, to, speed, damage, color);
+    }
+
+    /// <summary>Projétil neste computador (cada um confere se acertou o próprio jogador).</summary>
+    public void FireLocal(Vector3 from, Vector3 to, float speed, float damage, Color color)
     {
         var p = new EnemyProjectile { Manager = this, Velocity = (to - from).Normalized() * speed, Damage = damage, Color = color };
         AddChild(p);
@@ -705,7 +852,7 @@ public partial class EnemyManager : Node3D
     }
 
     /// <summary>Linha de visão (sem parede no meio) do inimigo até o jogador.</summary>
-    public bool CanSee(Enemy e, PlayerController p)
+    public bool CanSee(Enemy e, IEnemyTarget p)
     {
         var space = GetWorld3D()?.DirectSpaceState;
         if (space == null) return true;

@@ -1041,7 +1041,7 @@ public partial class Main : Node
         if (!boss.Dormant || StoryPlaying || AnyModal() || _fading) return;
         if (Player.GlobalPosition.DistanceTo(World.BossArena) > World.BossArenaRadius + 3f) return;
         Hud.ShowBigMessage(Loc.T("MESTRE CORVO"));
-        Say(StoryData.CorvoIntro, () => { boss.Dormant = false; if (gs.HasWeapon) Player.SetWeaponMode(true); });
+        Say(StoryData.CorvoIntro, () => { boss.Dormant = false; Net?.BossAwake(); if (gs.HasWeapon) Player.SetWeaponMode(true); });
     }
 
     void OnBossDefeated()

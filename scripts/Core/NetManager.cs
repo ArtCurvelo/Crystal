@@ -39,7 +39,7 @@ public partial class NetManager : Node
     long _lastMoney, _lastDebt;
     string _lastRegions = "";
     int _lastStory;
-    float _sendT, _daySyncT;
+    float _sendT, _daySyncT, _enemyT;
     bool _welcomed;
     string _savedPath;
 
@@ -73,6 +73,7 @@ public partial class NetManager : Node
         Multiplayer.MultiplayerPeer = _peer;
         _welcomed = true;
         SnapshotShared();
+        WireEnemies();
         var ips = IP.GetLocalAddresses().Where(a => a.Contains('.') && !a.StartsWith("127.") && !a.StartsWith("169.254")).ToList();
         SetStatus(Loc.F("Partida aberta na porta {0}. Seus amigos entram com o seu IP: {1}", port, ips.Count > 0 ? string.Join(" ou ", ips) : "127.0.0.1"));
         return Error.Ok;
@@ -108,6 +109,7 @@ public partial class NetManager : Node
         _welcomed = false;
         if (GameState.Instance != null) GameState.Instance.NetFollower = false;
         Crystal.NetFollower = false;
+        UnwireEnemies();
         if (_savedPath != null) { SaveSystem.SavePath = _savedPath; _savedPath = null; }
         if (!silent) SetStatus("");
     }
@@ -162,6 +164,8 @@ public partial class NetManager : Node
             Changed = Main.World.Crystals.Where(c => c.State == Crystal.CrystalState.Active).Select(c => c.Index + ":" + c.Material.Id).ToList(),
             HostName = MyAppearance().Name, HostLook = JsonSerializer.Serialize(MyAppearance()),
             Others = _info.Where(kv => kv.Key != id).Select(kv => $"{kv.Key}|{kv.Value.name}|{kv.Value.look}").ToList(),
+            DeadEnemies = Main.World.Enemies?.Enemies.Where(e => !e.Alive && !e.Temporary).Select(e => e.NetId).ToList() ?? new(),
+            BossAwake = Main.World.Enemies?.Boss is { } b && !b.Dormant,
         };
         RpcId(id, MethodName.Welcomed, JsonSerializer.Serialize(w));
         // os outros ficam sabendo do novo
@@ -184,6 +188,8 @@ public partial class NetManager : Node
         public string HostName { get; set; } = "";
         public string HostLook { get; set; } = "";
         public List<string> Others { get; set; } = new();
+        public List<int> DeadEnemies { get; set; } = new();
+        public bool BossAwake { get; set; }
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
@@ -212,6 +218,9 @@ public partial class NetManager : Node
             if (parts.Length == 2 && int.TryParse(parts[0], out int i) && i < crystals.Count && crystals[i].Material.Id != parts[1] && GameData.Mat(parts[1]) is { } m) crystals[i].NetRegrow(m);
         }
         foreach (int i in w.Broken) if (i >= 0 && i < crystals.Count) crystals[i].NetBreak();
+        WireEnemies();
+        foreach (int id in w.DeadEnemies) Main.World.Enemies?.ByNetId(id)?.NetDie(silent: true);
+        if (w.BossAwake && Main.World.Enemies?.Boss is { } boss) boss.Dormant = false;
         SpawnRemote(1, string.IsNullOrEmpty(w.HostName) ? Loc.T("Anfitrião") : w.HostName, w.HostLook);
         foreach (var o in w.Others)
         {
@@ -302,6 +311,15 @@ public partial class NetManager : Node
             if (IsHost) Rpc(MethodName.SharedSet, regions, d.StoryStage);
             else RpcId(1, MethodName.SharedUpdate, regions, d.StoryStage);
         }
+        // inimigos perto de algum jogador (o anfitrião manda ~10 vezes por segundo)
+        if (IsHost && _remotes.Count > 0 && (_enemyT -= (float)delta) <= 0)
+        {
+            _enemyT = 0.1f;
+            SendEnemyStates();
+            // as áreas das Profundezas onde há amigos continuam com os inimigos agindo
+            Main.World.Enemies?.SetNetActive(_remotes.Values.Where(r => IsInstanceValid(r) && r.Visible)
+                .Select(r => World.WorldBuilder.RegionAt(r.GlobalPosition)).Where(rd => rd.Deep).Select(rd => rd.Id));
+        }
         // relógio do dia (o anfitrião manda)
         if (IsHost && (_daySyncT -= (float)delta) <= 0)
         {
@@ -314,7 +332,7 @@ public partial class NetManager : Node
             _sendT = 1f / 15f;
             var p = Main.Player;
             int anim = p.MiningNow ? 2 : new Vector2(p.Velocity.X, p.Velocity.Z).Length() > 0.6f ? 1 : 0;
-            Rpc(MethodName.PlayerState, p.GlobalPosition, p.Yaw, anim, Main.PlayerInTown ? 1 : 0);
+            Rpc(MethodName.PlayerState, p.GlobalPosition, p.Yaw, anim, Main.PlayerInTown ? 1 : 0, p.Hp);
         }
     }
 
@@ -376,10 +394,10 @@ public partial class NetManager : Node
     }
 
     [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.UnreliableOrdered)]
-    void PlayerState(Vector3 pos, float yaw, int anim, int place)
+    void PlayerState(Vector3 pos, float yaw, int anim, int place, float hp)
     {
         int id = Multiplayer.GetRemoteSenderId();
-        if (_remotes.TryGetValue(id, out var r) && IsInstanceValid(r)) r.SetState(pos, yaw, anim);
+        if (_remotes.TryGetValue(id, out var r) && IsInstanceValid(r)) { r.SetState(pos, yaw, anim); r.SetHp(hp); }
     }
 
     // =================================================================== depósitos
@@ -427,5 +445,138 @@ public partial class NetManager : Node
         var list = Main?.World?.Crystals;
         if (list == null || index < 0 || index >= list.Count || GameData.Mat(mat) is not { } m) return;
         list[index].NetRegrow(m);
+    }
+
+    // =================================================================== inimigos
+    void WireEnemies()
+    {
+        var em = Main?.World?.Enemies;
+        if (em == null) return;
+        if (IsHost)
+        {
+            em.NetFollower = false;
+            em.ExtraTargets = () => _remotes.Values.Where(r => IsInstanceValid(r) && r.Visible);
+            em.SendDrops = (peer, mat, pos, n) => RpcId(peer, MethodName.Drops, mat.Id, pos, n);
+            em.Died = e => Rpc(MethodName.EnemyDie, e.NetId, e.LastHitBy);
+            em.TemporarySpawned = e => Rpc(MethodName.EnemySpawn, e.Def.Id, e.GlobalPosition, e.NetId);
+            em.Fired = (from, to, speed, dmg, color) => Rpc(MethodName.EnemyFire, from, to, speed, dmg, color);
+        }
+        else
+        {
+            em.NetFollower = true;
+            em.RequestHit = (e, dmg, from, knock) => RpcId(1, MethodName.EnemyHit, e.NetId, dmg, from, knock);
+        }
+    }
+
+    void UnwireEnemies()
+    {
+        var em = Main?.World?.Enemies;
+        if (em == null) return;
+        em.NetFollower = false;
+        em.ExtraTargets = null; em.SendDrops = null; em.Died = null; em.TemporarySpawned = null; em.Fired = null; em.RequestHit = null;
+    }
+
+    void SendEnemyStates()
+    {
+        var em = Main.World.Enemies;
+        if (em == null) return;
+        var players = new List<Vector3>();
+        if (Main.Player != null) players.Add(Main.Player.GlobalPosition);
+        foreach (var r in _remotes.Values) if (IsInstanceValid(r) && r.Visible) players.Add(r.GlobalPosition);
+        var buf = new StreamPeerBuffer();
+        int count = 0;
+        buf.PutU16(0);
+        foreach (var e in em.Enemies)
+        {
+            if (!IsInstanceValid(e) || !e.Alive) continue;
+            var p = e.GlobalPosition;
+            bool near = false;
+            foreach (var q in players) if (q.DistanceSquaredTo(p) < 80f * 80f) { near = true; break; }
+            if (!near) continue;
+            buf.Put32(e.NetId);
+            buf.PutFloat(p.X); buf.PutFloat(p.Y); buf.PutFloat(p.Z);
+            buf.PutFloat(e.NetYaw); buf.PutFloat(e.Hp); buf.PutU8((byte)e.Mode);
+            if (++count >= 120) break;
+        }
+        if (count == 0) return;
+        buf.Seek(0); buf.PutU16((ushort)count);
+        Rpc(MethodName.EnemyStates, buf.DataArray);
+    }
+
+    /// <summary>Contadores para o teste de rede.</summary>
+    public int EnemyStatesReceived, DropsReceived;
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.UnreliableOrdered)]
+    void EnemyStates(byte[] data)
+    {
+        var em = Main?.World?.Enemies;
+        if (!_welcomed || em == null) return;
+        EnemyStatesReceived++;
+        var buf = new StreamPeerBuffer { DataArray = data };
+        int count = buf.GetU16();
+        for (int i = 0; i < count; i++)
+        {
+            int id = buf.Get32();
+            var pos = new Vector3(buf.GetFloat(), buf.GetFloat(), buf.GetFloat());
+            float yaw = buf.GetFloat(), hp = buf.GetFloat();
+            int mode = buf.GetU8();
+            em.ByNetId(id)?.NetState(pos, yaw, hp, mode);
+        }
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void EnemyHit(int netId, float dmg, Vector3 from, float knock)
+    {
+        if (!IsHost) return;
+        Main.World.Enemies?.ByNetId(netId)?.TakeHit(dmg, from, knock, Multiplayer.GetRemoteSenderId());
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void EnemyDie(int netId, int killer)
+    {
+        if (!_welcomed) return;
+        Main.World.Enemies?.ByNetId(netId)?.NetDie();
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void EnemySpawn(string defId, Vector3 pos, int netId)
+    {
+        if (!_welcomed || EnemyData.Of(defId) is not { } def) return;
+        Main.World.Enemies?.SpawnTemporary(def, pos, netId);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void EnemyFire(Vector3 from, Vector3 to, float speed, float dmg, Color color)
+    {
+        if (!_welcomed) return;
+        Main.World.Enemies?.FireLocal(from, to, speed, dmg, color);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void Drops(string mat, Vector3 pos, int n)
+    {
+        DropsReceived++;
+        if (GameData.Mat(mat) is { } m) Main.World.Enemies?.SpawnShards?.Invoke(m, pos, n);
+    }
+
+    /// <summary>Anfitrião: um inimigo acertou um amigo.</summary>
+    public void DamagePeer(int peer, float amount, Vector3 from)
+    {
+        if (IsHost) RpcId(peer, MethodName.Damaged, amount, from);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void Damaged(float amount, Vector3 from) => Main?.Player?.TakeDamage(amount, from);
+
+    /// <summary>Convidado terminou a conversa de chegada do chefão: acorda o Corvo no anfitrião.</summary>
+    public void BossAwake()
+    {
+        if (IsClient) RpcId(1, MethodName.BossWake);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void BossWake()
+    {
+        if (IsHost && Main.World.Enemies?.Boss is { } b) b.Dormant = false;
     }
 }

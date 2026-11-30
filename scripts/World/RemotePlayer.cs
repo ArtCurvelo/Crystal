@@ -4,8 +4,13 @@ using Godot;
 namespace CrystalExcavator.World;
 
 /// <summary>Outro jogador da partida: o boneco com o visual dele, o nome em cima e uma picareta na mão.</summary>
-public partial class RemotePlayer : Node3D
+public partial class RemotePlayer : Node3D, IEnemyTarget
 {
+    /// <summary>Vida informada pelo próprio jogador (o anfitrião usa para os inimigos escolherem alvo).</summary>
+    public float Hp { get; private set; } = 100f;
+    /// <summary>Um inimigo do anfitrião acertou este amigo: o dano vai para o computador dele.</summary>
+    public void TakeDamage(float amount, Vector3 from) => NetManager.Instance?.DamagePeer(PeerId, amount, from);
+    public void SetHp(float hp) => Hp = hp;
     public int PeerId { get; }
     public string PlayerName { get; }
     readonly Humanoid _body;

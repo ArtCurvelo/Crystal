@@ -676,3 +676,24 @@ Pedido do diretor: formações gigantes e vários minérios; depois, "vê se a d
 - Menu: botão Multijogador (`UI/MultiplayerScreen.cs`): criar com o jogo salvo (porta) ou entrar pelo IP; o último IP fica nas configurações. O menu foi compactado para caber o botão em 720p.
 - Teste com dois processos (`tests/NetTest.cs`, `tools/run_nettest.sh`): 15 verificações (entrar, save de co-op, dinheiro nos dois sentidos, região, quebra de cristal, renascimento, ver o outro andando) — todas passam. Foto do anfitrião vendo o convidado conferida.
 - **Limitações desta versão:** inimigos, goblins, cenas da história e construções são de cada computador (não sincronizados); sem Steam ainda.
+
+## Multiplayer — inimigos sincronizados
+- O anfitrião roda a inteligência de todos os inimigos:
+  - alvo = o jogador vivo mais perto, o dele ou um amigo (`IEnemyTarget`, implementado pelo `PlayerController` e pelo `RemotePlayer`);
+  - as áreas das Profundezas onde há amigos continuam ativas mesmo sem o anfitrião lá (`EnemyManager.SetNetActive`).
+- Convidados (`EnemyManager.NetFollower`):
+  - recebem posição, vida e estado dos inimigos a até 80 m de algum jogador, ~10 por segundo (`EnemyStates`, pacote binário);
+  - o golpe vai para o anfitrião (`EnemyHit`), que aplica o dano;
+  - a morte vale para todos (`EnemyDie`); os fragmentos vão para quem matou (`Drops`);
+  - golpe de inimigo num amigo vira `Damaged` no computador dele;
+  - projéteis aparecem em todos (`EnemyFire`) e cada computador confere o próprio jogador;
+  - crias e divisões são criadas pelo anfitrião (`EnemySpawn`);
+  - o Mestre Corvo acorda quando qualquer um termina a conversa de chegada (`BossWake`).
+- Na entrada: inimigos já mortos e chefão acordado.
+- Teste de rede: agora 22 verificações (o rastejante do anfitrião ataca o convidado, o convidado mata e recebe os fragmentos) — todas passam.
+
+## Fluxo de modelos 3D com o Meshy (combinado com o diretor)
+- O diretor tem conta grátis do Meshy (sem chave de API).
+- Quando o jogo precisar de um modelo 3D: o Claude manda o prompt pronto, o diretor gera no site do Meshy, baixa o `.glb` e manda o arquivo. Anexar no chat ou subir em `assets/meshy/` pelo GitHub.
+- O Claude importa no Godot, ajusta escala, cores e polígonos, mede o desempenho e manda capturas comparando.
+- Atenção à licença do plano grátis (crédito ao Meshy; conferir uso comercial) antes de uma versão para vender.

@@ -10,7 +10,7 @@ namespace CrystalExcavator.Player;
 /// Controlador em primeira pessoa: WASD, mouse, pulo, corrida, mineração (botão esquerdo)
 /// e interação contextual (E). Atributos vêm dos upgrades no GameState.
 /// </summary>
-public partial class PlayerController : CharacterBody3D
+public partial class PlayerController : CharacterBody3D, World.IEnemyTarget
 {
     public const uint WorldLayer = 1, PlayerLayer = 2, CrystalLayer = 4, InteractLayer = 8, GoblinLayer = 16;
 
