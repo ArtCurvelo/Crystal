@@ -13,6 +13,12 @@ public static class ChangelogData
 {
     public static readonly List<ChangelogEntry> All = new()
     {
+        new("0.35.0", "30/11/2026", "Goblins e construções do grupo", new[]
+        {
+            "No multijogador, postes, esteiras, funis, cordas, drones e robôs são do grupo: o que um constrói ou desmonta aparece para todos e fica no jogo salvo do anfitrião.",
+            "Os goblins também são do grupo: quem contratar, pagar ou melhorar vale para todos, e vocês veem o goblin trabalhando.",
+            "Qualquer um pode esvaziar o baú do goblin; os fragmentos vão para a mochila de quem pegou.",
+        }),
         new("0.34.0", "30/11/2026", "Quatro casas na vila", new[]
         {
             "A vila cresceu: além da sua casa, há três lotes para os amigos do multijogador, cada um com a casa do dono e o nome na placa.",

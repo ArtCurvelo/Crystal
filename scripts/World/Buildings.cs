@@ -24,6 +24,9 @@ public partial class BuildingManager : Node3D
     public Func<bool> CanUseBuildMode;
     /// <summary>Texto do modo construção para o HUD (null = esconder).</summary>
     public event Action<string, string, bool> BuildBarChanged;
+    /// <summary>Construção feita/desmontada por este jogador (o multijogador manda para os outros).</summary>
+    public event Action<BuildingSave> Built;
+    public event Action<int> Demolished;
 
     readonly Dictionary<int, Node3D> _nodes = new();
     readonly Dictionary<int, Belt> _belts = new();
@@ -874,6 +877,7 @@ public partial class BuildingManager : Node3D
         b.BX = bottom.X; b.BY = bottom.Y; b.BZ = bottom.Z;
         b.EX = exit.X; b.EY = exit.Y; b.EZ = exit.Z;
         Spawn(b);
+        Built?.Invoke(b);
         AudioManager.Instance?.Play("swing", -2f, 0.6f);
         AudioManager.Instance?.Play("thud", -8f, 1.4f);
         _route = null;
@@ -892,6 +896,7 @@ public partial class BuildingManager : Node3D
         if (b == null) return null;
         if (type == BuildIds.Hopper) { b.Feeds = beltId; b.JoinS = join; }
         Spawn(b);
+        Built?.Invoke(b);
         if (_nodes.TryGetValue(b.Id, out var n) && n is Dock d) d.ShowArea(Active);
         AudioManager.Instance?.Play("buy", -4f, type == BuildIds.Light ? 1.2f : 0.9f);
         Effects.Instance?.Burst(pt + Vector3.Up * 0.5f, new Color(0.4f, 1f, 0.85f), 0.6f);
@@ -922,9 +927,8 @@ public partial class BuildingManager : Node3D
         b.Feeds = feeds;
         b.JoinS = join;
         Spawn(b);
-        // funis sem esteira por perto passam a despejar nesta
-        foreach (var h in gs.Data.Buildings.Where(x => x.Type == BuildIds.Hopper && (x.Feeds <= 0 || !_belts.ContainsKey(x.Feeds))))
-            if (HopperSpot(new Vector3(h.X, h.Y, h.Z), out int bid, out float js, out _) && bid == b.Id) { h.Feeds = bid; h.JoinS = js; }
+        LinkHoppers(b);
+        Built?.Invoke(b);
         AudioManager.Instance?.Play("buy", -4f, 0.9f);
         Effects.Instance?.Burst(start + Vector3.Up * 0.5f, new Color(0.4f, 1f, 0.85f), 0.6f);
         float toSell = DistanceToSell(b.Id);
@@ -932,6 +936,55 @@ public partial class BuildingManager : Node3D
             ? Loc.F("{0:0} m até a Estação de Venda. Deposite fragmentos na entrada.", PathLength(route))
             : Loc.F("{0:0} m, emendada em outra esteira ({1:0} m até a venda).", PathLength(route), toSell), NotifyKind.Success);
         return b;
+    }
+
+    /// <summary>Funis sem esteira por perto passam a despejar nesta.</summary>
+    void LinkHoppers(BuildingSave belt)
+    {
+        foreach (var h in GameState.Instance.Data.Buildings.Where(x => x.Type == BuildIds.Hopper && (x.Feeds <= 0 || !_belts.ContainsKey(x.Feeds))))
+            if (HopperSpot(new Vector3(h.X, h.Y, h.Z), out int bid, out float js, out _) && bid == belt.Id) { h.Feeds = bid; h.JoinS = js; }
+    }
+
+    /// <summary>Multijogador: construção feita por outro jogador (já paga por ele).</summary>
+    public void NetAdd(BuildingSave b)
+    {
+        var gs = GameState.Instance;
+        if (b == null || gs.Building(b.Id) != null) return;
+        b.Queue = new(); b.InFlight = new();
+        gs.Data.Buildings.Add(b);
+        Spawn(b);
+        if (b.Type == BuildIds.Belt) LinkHoppers(b);
+        if (b.Type == BuildIds.Hopper && (b.Feeds <= 0 || !_belts.ContainsKey(b.Feeds)) && HopperSpot(new Vector3(b.X, b.Y, b.Z), out int bid, out float js, out _)) { b.Feeds = bid; b.JoinS = js; }
+        if (_nodes.TryGetValue(b.Id, out var n) && n is Dock d) d.ShowArea(Active);
+        Effects.Instance?.Burst(new Vector3(b.X, b.Y, b.Z) + Vector3.Up * 0.5f, new Color(0.4f, 1f, 0.85f), 0.6f);
+    }
+
+    /// <summary>Multijogador: outro jogador desmontou (a devolução foi para ele). O que estava andando aqui é vendido aqui.</summary>
+    public void NetRemove(int id)
+    {
+        var gs = GameState.Instance;
+        var b = gs.Building(id);
+        if (b == null) return;
+        foreach (var kv in b.Queue)
+            if (GameData.Mat(kv.Key) is { } m) gs.SellFromBelt(m, kv.Value);
+        b.Queue.Clear();
+        gs.Data.Buildings.Remove(b);
+        if (_nodes.TryGetValue(id, out var dn) && dn is Dock dock)
+            foreach (var m in dock.Unit?.TakeCargo() ?? new List<MaterialDef>()) gs.SellFromBelt(m);
+        if (_nodes.TryGetValue(id, out var rn) && rn is Rope rp)
+        {
+            var Lr = World.LayoutAt(rp.Top);
+            Lr.ExtraRopes.Remove((rp.Top, rp.Bottom));
+            Lr.Reflood();
+        }
+        if (_nodes.TryGetValue(id, out var n)) { Effects.Instance?.Burst(PosOf(n) + Vector3.Up * 0.5f, new Color(1f, 0.6f, 0.3f), 0.5f); n.QueueFree(); _nodes.Remove(id); }
+        if (_belts.TryGetValue(id, out var belt))
+        {
+            foreach (var m in belt.Items) gs.SellFromBelt(m);
+            belt.QueueFree();
+            _belts.Remove(id);
+            foreach (var o in gs.Data.Buildings) if (o.Feeds == id) o.Feeds = -1;
+        }
     }
 
     public void Demolish(int id)
@@ -958,6 +1011,7 @@ public partial class BuildingManager : Node3D
             _belts.Remove(id);
             foreach (var o in gs.Data.Buildings) if (o.Feeds == id) o.Feeds = -1;
         }
+        Demolished?.Invoke(id);
         AudioManager.Instance?.Play("thud", -6f, 1.2f);
         gs.Notify(Loc.F("{0} desmontado", name), Loc.F("Devolvido: {0}", GameState.FormatMoney(refund)), NotifyKind.Info);
     }

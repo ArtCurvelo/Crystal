@@ -56,6 +56,8 @@ public partial class NetTest : Node
         Main.StartGame(false);
         var gs = GameState.Instance;
         gs.Data.Look.Name = "Anfitriao";
+        gs.Data.Money += 150;
+        Check(Main.Buildings.Place(BuildIds.Light, Main.World.SpawnPoint + new Vector3(-4, 0, -4), 0) != null && gs.Data.Money == 0, "poste colocado antes de abrir a partida");
         Check(Main.Net.Host(Port) == Error.Ok, "abriu a partida");
         Check(await Until(() => Main.Net.Remotes.Count == 1, 60), "convidado entrou");
         var town = Main.World.Town;
@@ -101,6 +103,19 @@ public partial class NetTest : Node
         var crawler = em.Enemies.First(e => e.Def.Kind == EnemyKind.Crawler && !e.Temporary);
         Check(await Until(() => remote.GlobalPosition.DistanceTo(crawler.Home) < 20f, 40), "convidado chegou perto do rastejante");
         Check(await Until(() => !crawler.Alive, 60), $"rastejante {crawler.NetId} morto pelo convidado morreu aqui");
+        // goblins e construções
+        var camp = Main.World.GoblinCamps[0];
+        string gid = camp.RegionId;
+        gs.AddMoney(20000);
+        gs.MarkGoblinFound(gid);
+        Check(gs.TryHireGoblin(gid), "anfitrião contratou o goblin");
+        var post = Main.Buildings.Place(BuildIds.Light, Main.World.SpawnPoint + new Vector3(3, 0, 3), 0);
+        Check(post != null && post.Id < 100000, "anfitrião colocou um poste");
+        Check(await Until(() => gs.Data.Buildings.Any(b => b.Id >= 100000 && b.Type == BuildIds.Light) && Main.Buildings.NodeOf(gs.Data.Buildings.First(b => b.Id >= 100000).Id) != null, 30), "poste do convidado apareceu aqui (e fica no save do anfitrião)");
+        await ToSignal(GetTree().CreateTimer(1.0), Timer.SignalName.Timeout);
+        gs.GoblinMined(gid, k.Material, 5);
+        Check(await Until(() => gs.GoblinStashCount(gid) == 0, 30), "convidado pegou o que estava no baú do goblin");
+        Check(await Until(() => !gs.Data.Buildings.Any(b => b.Id >= 100000), 30), "convidado desmontou o poste: sumiu aqui também");
         // espera o convidado terminar
         await Until(() => Main.Net.Remotes.Count == 0, 40);
         Check(await Until(() => string.IsNullOrEmpty(town.Lots[1].Owner), 5), "convidado saiu: o lote dele fica vago");
@@ -119,6 +134,8 @@ public partial class NetTest : Node
         var gs = GameState.Instance;
         Check(gs.NetFollower && SaveSystem.SavePath.Contains("coop_"), "usa um save só de co-op (o de um jogador fica intacto)");
         Check(Main.Net.Remotes.Count == 1, "vê o anfitrião");
+        Check(gs.Data.Buildings.Any(b => b.Type == BuildIds.Light && b.Id < 100000) && gs.Data.Buildings.All(b => b.Queue.Count == 0), "construções do anfitrião vieram na entrada");
+        Check(gs.Data.NextBuildingId >= 100000, $"ids das construções do convidado não batem com as do anfitrião ({gs.Data.NextBuildingId})");
         var town = Main.World.Town;
         Check(town.LocalSlot == 1 && town.Lots[1].Mine && town.DoorOutside == town.Lots[1].Door && town.DoorOutside != null, $"minha casa é o lote 1 ({town.LocalSlot})");
         Check(town.Lots[0].Owner == "Anfitriao" && town.Lots[0].OtherDoor != null && town.Lots[0].Door == null, $"casa do anfitrião no lote 0 ({town.Lots[0].Owner})");
@@ -150,6 +167,24 @@ public partial class NetTest : Node
         crawler.TakeHit(1e9f, Main.Player.GlobalPosition, 0f);
         Check(await Until(() => !crawler.Alive, 15), "golpe deste jogador matou o rastejante (pelo anfitrião)");
         Check(await Until(() => Main.Net.DropsReceived > 0, 10), "fragmentos do rastejante vieram para quem matou");
+        // goblins e construções
+        var camp = Main.World.GoblinCamps[0];
+        string gid = camp.RegionId;
+        Check(GoblinCamp.NetFollower && MinerBot.NetFollower, "goblins e robôs seguem o anfitrião");
+        Check(await Until(() => gs.Goblin(gid) == GameState.GoblinMood.Working, 40), "goblin contratado pelo anfitrião está contratado aqui");
+        Check(await Until(() => gs.Data.Buildings.Any(b => b.Type == BuildIds.Light && b.Id < 100000), 20), "poste do anfitrião apareceu aqui");
+        var hostPost = gs.Data.Buildings.First(b => b.Type == BuildIds.Light && b.Id < 100000);
+        Check(Main.Buildings.NodeOf(hostPost.Id) != null, "o poste do anfitrião existe no mundo daqui");
+        var myPost = Main.Buildings.Place(BuildIds.Light, Main.World.SpawnPoint + new Vector3(-3, 0, 3), 0);
+        Check(myPost != null && myPost.Id >= 100000, $"convidado colocou um poste (id {myPost?.Id})");
+        Check(await Until(() => Main.Net.GoblinStatesReceived > 3, 20), $"recebe a posição do goblin ({Main.Net.GoblinStatesReceived})");
+        Check(await Until(() => gs.GoblinStashCount(gid) == 5, 30), "baú do goblin (cheio no anfitrião) aparece aqui");
+        int free = gs.FreeSpace;
+        camp.Chest.Interact(null);
+        Check(await Until(() => gs.FreeSpace == free - 5, 20), $"pegou os 5 fragmentos do baú pelo anfitrião ({free} → {gs.FreeSpace})");
+        Check(await Until(() => gs.GoblinStashCount(gid) == 0, 20), "baú vazio aqui também");
+        Main.Buildings.Demolish(myPost.Id);
+        Check(gs.Building(myPost.Id) == null, "desmontou o próprio poste");
         await ToSignal(GetTree().CreateTimer(4.0), Timer.SignalName.Timeout);
     }
 }

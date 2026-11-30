@@ -238,6 +238,8 @@ public partial class NetManager : Node
             HostName = MyAppearance().Name, HostLook = JsonSerializer.Serialize(MyAppearance()),
             Others = _info.Where(kv => kv.Key != id).Select(kv => $"{kv.Key}|{kv.Value.name}|{kv.Value.look}").ToList(),
             YourSlot = slot, HostFacade = JsonSerializer.Serialize(MyFacade()),
+            Goblins = JsonSerializer.Serialize(GameState.Instance.Data.Goblins),
+            Buildings = JsonSerializer.Serialize(GameState.Instance.Data.Buildings),
             Lots = _info.Where(kv => kv.Key != id && _slotOf.ContainsKey(kv.Key)).Select(kv => $"{kv.Key}|{_slotOf[kv.Key]}|{_facadeOf[kv.Key]}").ToList(),
             DeadEnemies = Main.World.Enemies?.Enemies.Where(e => !e.Alive && !e.Temporary).Select(e => e.NetId).ToList() ?? new(),
             BossAwake = Main.World.Enemies?.Boss is { } b && !b.Dormant,
@@ -267,6 +269,9 @@ public partial class NetManager : Node
         public List<int> DeadEnemies { get; set; } = new();
         public bool BossAwake { get; set; }
         public int YourSlot { get; set; } = 1;
+        public string Goblins { get; set; } = "";
+        public string Buildings { get; set; } = "";
+        public int NextBuildingId { get; set; }
         public string HostFacade { get; set; } = "";
         /// <summary>"id|lote|fachada" de quem já estava na partida (fora o anfitrião).</summary>
         public List<string> Lots { get; set; } = new();
@@ -300,6 +305,7 @@ public partial class NetManager : Node
             if (parts.Length == 2 && int.TryParse(parts[0], out int i) && i < crystals.Count && crystals[i].Material.Id != parts[1] && GameData.Mat(parts[1]) is { } m) crystals[i].NetRegrow(m);
         }
         foreach (int i in w.Broken) if (i >= 0 && i < crystals.Count) crystals[i].NetBreak();
+        ApplyWorldSnapshot(w.Goblins, w.Buildings, Math.Clamp(w.YourSlot, 1, 3));
         WireEnemies();
         foreach (int id in w.DeadEnemies) Main.World.Enemies?.ByNetId(id)?.NetDie(silent: true);
         if (w.BossAwake && Main.World.Enemies?.Boss is { } boss) boss.Dormant = false;
@@ -418,6 +424,19 @@ public partial class NetManager : Node
             // as áreas das Profundezas onde há amigos continuam com os inimigos agindo
             Main.World.Enemies?.SetNetActive(_remotes.Values.Where(r => IsInstanceValid(r) && r.Visible)
                 .Select(r => World.WorldBuilder.RegionAt(r.GlobalPosition)).Where(rd => rd.Deep).Select(rd => rd.Id));
+        }
+        // goblins: dados (contratação, melhorias, baú...) quando mudam; posição do goblin, do anfitrião, ~5 por segundo
+        if (_goblinDirty && (_goblinSendT -= (float)delta) <= 0)
+        {
+            _goblinSendT = 0.4f;
+            _goblinDirty = false;
+            string gj = JsonSerializer.Serialize(GameState.Instance.Data.Goblins);
+            if (IsHost) Rpc(MethodName.GoblinData, gj); else RpcId(1, MethodName.GoblinData, gj);
+        }
+        if (IsHost && _remotes.Count > 0 && (_goblinT -= (float)delta) <= 0)
+        {
+            _goblinT = 0.2f;
+            SendGoblinStates();
         }
         // relógio do dia (o anfitrião manda)
         if (IsHost && (_daySyncT -= (float)delta) <= 0)
@@ -551,6 +570,7 @@ public partial class NetManager : Node
     // =================================================================== inimigos
     void WireEnemies()
     {
+        WireWorld();
         var em = Main?.World?.Enemies;
         if (em == null) return;
         if (IsHost)
@@ -571,10 +591,217 @@ public partial class NetManager : Node
 
     void UnwireEnemies()
     {
+        UnwireWorld();
         var em = Main?.World?.Enemies;
         if (em == null) return;
         em.NetFollower = false;
         em.ExtraTargets = null; em.SendDrops = null; em.Died = null; em.TemporarySpawned = null; em.Fired = null; em.RequestHit = null;
+    }
+
+    // =================================================================== goblins e construções
+    bool _goblinDirty, _goblinApplying;
+    float _goblinSendT, _goblinT;
+    public int GoblinStatesReceived { get; private set; }
+    public int BuildsReceived { get; private set; }
+
+    void WireWorld()
+    {
+        var gs = GameState.Instance;
+        if (gs == null) return;
+        gs.GoblinChanged -= OnGoblinChanged;
+        gs.GoblinChanged += OnGoblinChanged;
+        bool follower = !IsHost;
+        GoblinCamp.NetFollower = follower;
+        MinerBot.NetFollower = follower;
+        GoblinChest.NetCollect = follower ? (region, free) => RpcId(1, MethodName.StashRequest, region, free) : null;
+        var b = Main?.Buildings;
+        if (b != null)
+        {
+            b.Built -= OnBuilt; b.Built += OnBuilt;
+            b.Demolished -= OnDemolished; b.Demolished += OnDemolished;
+        }
+    }
+
+    void UnwireWorld()
+    {
+        if (GameState.Instance != null) GameState.Instance.GoblinChanged -= OnGoblinChanged;
+        GoblinCamp.NetFollower = false;
+        MinerBot.NetFollower = false;
+        GoblinChest.NetCollect = null;
+        if (Main?.Buildings is { } b) { b.Built -= OnBuilt; b.Demolished -= OnDemolished; }
+        _goblinDirty = false;
+    }
+
+    void OnGoblinChanged()
+    {
+        if (_goblinApplying || _peer == null || !(IsHost || _welcomed)) return;
+        _goblinDirty = true;
+    }
+
+    /// <summary>Convidado: goblins e construções passam a ser os do anfitrião.</summary>
+    void ApplyWorldSnapshot(string goblinsJson, string buildingsJson, int slot)
+    {
+        var gs = GameState.Instance;
+        try
+        {
+            var gob = JsonSerializer.Deserialize<Dictionary<string, GoblinSave>>(goblinsJson ?? "");
+            if (gob != null) { gs.Data.Goblins = gob; foreach (var g in gob.Values) g?.Sanitize(); }
+        }
+        catch (Exception e) { GD.PushWarning("[Rede] goblins: " + e.Message); }
+        try
+        {
+            var list = JsonSerializer.Deserialize<List<BuildingSave>>(buildingsJson ?? "");
+            if (list != null)
+            {
+                // a fila dos funis e o que anda nas esteiras do anfitrião são vendidos lá: aqui começa vazio
+                foreach (var b in list) { b.Queue = new(); b.InFlight = new(); }
+                gs.Data.Buildings = list;
+                // ids das construções deste convidado não batem com as do anfitrião
+                int baseId = slot * 100000;
+                gs.Data.NextBuildingId = Math.Max(baseId, list.Where(b => b.Id >= baseId && b.Id < baseId + 100000).Select(b => b.Id + 1).DefaultIfEmpty(baseId + 1).Max());
+                Main.Buildings?.Rebuild();
+            }
+        }
+        catch (Exception e) { GD.PushWarning("[Rede] construções: " + e.Message); }
+        _goblinApplying = true;
+        GoblinCamp.NetFollower = true;
+        foreach (var c in Main.World.GoblinCamps) c.SyncState();
+        _goblinApplying = false;
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void GoblinData(string json)
+    {
+        int sender = Multiplayer.GetRemoteSenderId();
+        if (!IsHost && sender != 1) return;
+        Dictionary<string, GoblinSave> incoming;
+        try { incoming = JsonSerializer.Deserialize<Dictionary<string, GoblinSave>>(json); } catch { return; }
+        if (incoming == null) return;
+        var gs = GameState.Instance;
+        var mine = gs.Data.Goblins;
+        if (IsHost)
+        {
+            // o baú e o quanto ele minerou hoje são do anfitrião (onde o goblin trabalha); o resto vem do convidado
+            foreach (var (id, g) in incoming)
+            {
+                if (g == null) continue;
+                if (mine.TryGetValue(id, out var cur))
+                {
+                    g.Stash = cur.Stash;
+                    g.DayValue = g.ChargedDay > cur.ChargedDay ? 0 : cur.DayValue;
+                }
+                g.Sanitize();
+                mine[id] = g;
+            }
+            _goblinDirty = true; // repassa a versão oficial para todos
+        }
+        else
+        {
+            foreach (var g in incoming.Values) g?.Sanitize();
+            gs.Data.Goblins = incoming;
+        }
+        _goblinApplying = true;
+        gs.RaiseGoblinChanged();
+        _goblinApplying = false;
+    }
+
+    /// <summary>Convidado quer o que está no baú do goblin: o anfitrião tira e manda.</summary>
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void StashRequest(string region, int free)
+    {
+        if (!IsHost) return;
+        var g = GameState.Instance.GoblinData(region);
+        var give = new Dictionary<string, int>();
+        foreach (var key in g.Stash.Keys.ToList())
+        {
+            int take = Math.Min(g.Stash[key], free);
+            if (take <= 0) break;
+            give[key] = take;
+            free -= take;
+            g.Stash[key] -= take;
+            if (g.Stash[key] <= 0) g.Stash.Remove(key);
+        }
+        if (give.Count == 0) return;
+        GameState.Instance.RaiseGoblinChanged();
+        RpcId(Multiplayer.GetRemoteSenderId(), MethodName.StashGive, JsonSerializer.Serialize(give));
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void StashGive(string json)
+    {
+        Dictionary<string, int> give;
+        try { give = JsonSerializer.Deserialize<Dictionary<string, int>>(json); } catch { return; }
+        int n = 0;
+        foreach (var (mat, count) in give) n += GameState.Instance.AddItem(mat, count);
+        if (n > 0) Audio.AudioManager.Instance?.Play("pickup", -4f, 0.9f);
+    }
+
+
+    void SendGoblinStates()
+    {
+        var camps = Main.World.GoblinCamps;
+        var pos = new Vector3[camps.Count];
+        var yaw = new float[camps.Count];
+        var mode = new int[camps.Count];
+        for (int i = 0; i < camps.Count; i++)
+        {
+            var g = camps[i].Grub;
+            if (g == null) { mode[i] = -1; continue; }
+            pos[i] = g.GlobalPosition;
+            yaw[i] = g.Rotation.Y;
+            mode[i] = g.Visible ? (int)g.State : -1;
+        }
+        Rpc(MethodName.GoblinStates, pos, yaw, mode);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.UnreliableOrdered)]
+    void GoblinStates(Vector3[] pos, float[] yaw, int[] mode)
+    {
+        if (!_welcomed) return;
+        GoblinStatesReceived++;
+        var camps = Main.World.GoblinCamps;
+        for (int i = 0; i < camps.Count && i < pos.Length; i++)
+        {
+            var g = camps[i].Grub;
+            if (g == null || g.Hostile) continue;
+            g.NetState(pos[i], yaw[i], mode[i] < 0 ? g.State : (GoblinNpc.Mode)mode[i], mode[i] >= 0);
+        }
+    }
+
+    void OnBuilt(BuildingSave b)
+    {
+        if (_peer == null || !(IsHost || _welcomed)) return;
+        string json = JsonSerializer.Serialize(b);
+        if (IsHost) Rpc(MethodName.BuildAdd, json); else RpcId(1, MethodName.BuildAdd, json);
+    }
+
+    void OnDemolished(int id)
+    {
+        if (_peer == null || !(IsHost || _welcomed)) return;
+        if (IsHost) Rpc(MethodName.BuildRemove, id); else RpcId(1, MethodName.BuildRemove, id);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void BuildAdd(string json)
+    {
+        int sender = Multiplayer.GetRemoteSenderId();
+        if (!IsHost && sender != 1) return;
+        BuildingSave b;
+        try { b = JsonSerializer.Deserialize<BuildingSave>(json); } catch { return; }
+        if (b == null || BuildData.Of(b.Type) == null) return;
+        if (IsHost) foreach (var other in _info.Keys) if (other != sender) RpcId(other, MethodName.BuildAdd, json);
+        BuildsReceived++;
+        Main.Buildings?.NetAdd(b);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void BuildRemove(int id)
+    {
+        int sender = Multiplayer.GetRemoteSenderId();
+        if (!IsHost && sender != 1) return;
+        if (IsHost) foreach (var other in _info.Keys) if (other != sender) RpcId(other, MethodName.BuildRemove, id);
+        BuildsReceived++;
+        Main.Buildings?.NetRemove(id);
     }
 
     void SendEnemyStates()

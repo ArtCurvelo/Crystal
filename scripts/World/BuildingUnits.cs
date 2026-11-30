@@ -403,6 +403,9 @@ public partial class DroneBot : WorkUnit
 /// </summary>
 public partial class MinerBot : WorkUnit
 {
+    /// <summary>Co-op: no computador do convidado o robô fica na base (quem minera é o do anfitrião, para não minerar duas vezes).</summary>
+    public static bool NetFollower;
+
     enum Mode { Idle, ToCrystal, Mining, ToDeliver, Home }
     Mode _mode = Mode.Idle;
     Crystal _target;
@@ -524,7 +527,7 @@ public partial class MinerBot : WorkUnit
         _t += dt;
         if (Dock == null) return;
         if (!Placed) { GlobalPosition = Dock.GlobalPosition + Dock.GlobalBasis.Z * 1.2f; GlobalPosition = new Vector3(GlobalPosition.X, L.Ground(GlobalPosition.X, GlobalPosition.Z), GlobalPosition.Z); Placed = true; }
-        if (!Working)
+        if (!Working || NetFollower)
         {
             _target = null;
             if (_mode != Mode.Home && _mode != Mode.Idle) { _mode = Mode.Home; GoTo(Dock.GlobalPosition + Dock.GlobalBasis.Z * 1.2f); }

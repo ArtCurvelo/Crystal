@@ -710,3 +710,18 @@ Pedido do diretor: formações gigantes e vários minérios; depois, "vê se a d
   - `TestRunner`: lotes, porta, saída, casa de amigo, volta ao modo de um jogador, saneamento da fachada e save;
   - `NetTest`: 33 verificações.
 - Tour: `--shots-houselook` e foto `59_coop_lots` no `--nettest-shots`.
+
+## 30/11/2026 — Multiplayer: goblins e construções (v0.35.0)
+- **Construções** (`BuildingManager`):
+  - os eventos `Built` e `Demolished` disparam quando este jogador constrói ou desmonta, e a mudança vai para os outros pelo anfitrião (`BuildAdd`/`BuildRemove`, com o `BuildingSave` em JSON);
+  - quem recebe usa `NetAdd`, que liga os funis a uma esteira nova, ou `NetRemove`, que não devolve dinheiro (a devolução foi para quem desmontou e o dinheiro é do grupo).
+  - Na entrada, o convidado recebe a lista do anfitrião com as filas dos funis e as esteiras vazias: o que já estava andando lá é vendido lá, para não vender duas vezes.
+  - Os ids das construções do convidado começam em lote×100000, para não bater com os do anfitrião.
+  - Robô minerador: só trabalha no anfitrião (`MinerBot.NetFollower`). Drones e funis trabalham em cada computador com os fragmentos de lá, então não há venda em dobro.
+- **Goblins:**
+  - o anfitrião roda a inteligência (trabalho, montagem da cabana, rebelião);
+  - o convidado acompanha posição e modo ~5 vezes por segundo (`GoblinStates` → `GoblinNpc.NetState`, com animação de andar, minerar e martelar);
+  - os dados (`Data.Goblins`) vão inteiros quando mudam (`GoblinData`, no máximo a cada 0,4 s). Quando o anfitrião recebe a versão de um convidado, ele mantém o próprio baú e o quanto o goblin minerou no dia, e zera esse valor se o convidado pagou a taxa;
+  - para esvaziar o baú, o convidado pede ao anfitrião (`StashRequest`), que tira os fragmentos e manda para a mochila dele (`StashGive`). Assim nada é duplicado.
+- **Limitação:** a rebelião goblin só acontece quando o anfitrião entra na região, e os convidados não veem os comparsas.
+- Teste de rede: 51 verificações (21 do anfitrião e 30 do convidado) — todas passam.

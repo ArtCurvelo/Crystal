@@ -184,11 +184,48 @@ public partial class GoblinNpc : StaticBody3D, IInteractable
         Rotation = new Vector3(0, Mathf.LerpAngle(Rotation.Y, yaw, 0.25f), 0);
     }
 
+    // ---------------- multijogador: no convidado o goblin só segue o do anfitrião ----------------
+    Vector3 _netFrom, _netTo;
+    float _netT = 1f, _netYaw;
+    bool _netHas;
+
+    /// <summary>Estado recebido do anfitrião (~5 por segundo): desliza até lá e anima conforme o modo.</summary>
+    public void NetState(Vector3 pos, float yaw, Mode mode, bool visible)
+    {
+        _netFrom = _netHas ? GlobalPosition : pos;
+        _netTo = pos;
+        _netYaw = yaw;
+        _netT = 0f;
+        _netHas = true;
+        if (mode == Mode.Sleeping && State != Mode.Sleeping) State = Mode.Sleeping;
+        else if (mode != Mode.Sleeping) { if (State == Mode.Sleeping) _rig.Rotation = Vector3.Zero; State = mode; }
+        if (Visible != visible) Visible = visible;
+    }
+
+    void FollowerProcess(float dt)
+    {
+        if (_netHas)
+        {
+            _netT = Mathf.Min(1f, _netT + dt * 5f);
+            GlobalPosition = _netFrom.Lerp(_netTo, _netT);
+            Rotation = new Vector3(0, Mathf.LerpAngle(Rotation.Y, _netYaw, Mathf.Min(1f, dt * 10f)), 0);
+        }
+        if (State == Mode.Sleeping) { _rig.Rotation = new Vector3(0, 0, Mathf.Lerp(_rig.Rotation.Z, 1.4f, dt * 3f)); return; }
+        bool walking = State is Mode.ToCrystal or Mode.ToChest or Mode.ToHome or Mode.Chasing || (State == Mode.Building && _netT < 1f);
+        if (State is Mode.Mining) { _swing += dt; _armR.Rotation = new Vector3(-Mathf.Abs(Mathf.Sin(_swing * 3.2f)) * 2.2f, 0, 0); }
+        else if (State is Mode.Building && !walking) { _swing += dt; _armR.Rotation = new Vector3(-Mathf.Abs(Mathf.Sin(_swing * 6f)) * 1.8f, 0, 0); }
+        else if (!walking) _armR.Rotation = Vector3.Zero;
+        _rig.Position = new Vector3(0, walking ? Mathf.Abs(Mathf.Sin(_t * 9f)) * 0.06f : 0, 0);
+        if (walking) _armR.Rotation = new Vector3(Mathf.Sin(_t * 9f) * 0.5f, 0, 0);
+        _rig.Rotation = new Vector3(0, _rig.Rotation.Y, 0);
+    }
+
     public override void _PhysicsProcess(double delta)
     {
         float dt = (float)delta;
         _t += dt;
         if (Camp == null) return;
+        if (GoblinCamp.NetFollower && IsGrub && !Hostile) { FollowerProcess(dt); return; }
         bool walking = false;
         switch (State)
         {
@@ -316,8 +353,16 @@ public partial class GoblinChest : StationBase
         return Loc.F("{0} Pegar {1} fragmentos do baú ({2})", InputHints.Interact, Mathf.Min(n, gs.FreeSpace), GameState.FormatMoney(gs.GoblinStashValue(id)));
     }
 
+    /// <summary>Co-op (convidado): o baú fica no anfitrião; ele tira e manda os fragmentos para a mochila daqui.</summary>
+    public static Action<string, int> NetCollect;
+
     public override void Interact(PlayerController player)
     {
+        if (GoblinCamp.NetFollower && NetCollect != null)
+        {
+            if (GameState.Instance.FreeSpace > 0 && GameState.Instance.GoblinStashCount(Def.RegionId) > 0) NetCollect(Def.RegionId, GameState.Instance.FreeSpace);
+            return;
+        }
         int n = GameState.Instance.CollectGoblinStash(Def.RegionId);
         if (n > 0) AudioManager.Instance?.Play("pickup", -4f, 0.9f);
     }
@@ -334,6 +379,8 @@ public partial class GoblinCamp : Node3D
     /// <summary>Todos os acampamentos (um por região).</summary>
     public static readonly List<GoblinCamp> All = new();
     public static GoblinCamp Instance => All.Count > 0 ? All[0] : null;
+    /// <summary>Co-op (convidado): o goblin trabalha no computador do anfitrião; aqui ele só acompanha.</summary>
+    public static bool NetFollower;
     public GoblinDef Def;
     public string RegionId => Def.RegionId;
     public int RegionIndex;
@@ -655,6 +702,7 @@ public partial class GoblinCamp : Node3D
                 Discovered?.Invoke(this);
             }
         }
+        if (NetFollower) return; // trabalho, rebelião e montagem acontecem no anfitrião
         if (mood == GameState.GoblinMood.Rebel)
         {
             if (gs.DayOver) { if (Rebels.Count > 0) EndRebellion(false); return; }

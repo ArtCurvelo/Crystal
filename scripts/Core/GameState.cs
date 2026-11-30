@@ -873,6 +873,7 @@ public partial class GameState : Node
     public enum FeeOutcome { Paid, Forgiven, Warned, Fled, Rebel, NoFee }
     public const int GoblinRehireDays = 3;
     public event Action GoblinChanged;
+    public void RaiseGoblinChanged() => GoblinChanged?.Invoke();
 
     public GoblinSave GoblinData(string id)
     {
