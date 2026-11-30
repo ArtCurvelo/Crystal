@@ -734,3 +734,13 @@ Pedido do diretor: formações gigantes e vários minérios; depois, "vê se a d
 - `OnStoryChanged`: o portão abre e a Semente aparece quando a etapa vem de um amigo.
   - No início da partida, `SealedGate.SyncToStory` e `Town.SyncSeed` acertam os dois com o save. Antes eles só liam a etapa ao montar o mundo, na abertura do jogo.
 - Teste de rede: 57 verificações (24 do anfitrião e 33 do convidado). O anfitrião abre o portão e a cena passa no convidado; o convidado leva o molde e a conversa com o Bram aparece no anfitrião.
+
+## 30/11/2026 — Multiplayer: placar do dia (v0.37.0)
+- Cada jogador conta os próprios números do dia no save dele: `DayEarned` (vendas e encomendas) e `DayCrystals`, que já existiam, mais os novos `DayFragments` (o que entrou na mochila, em `AddItem`) e `DayKills`. Todos zeram em `StartNewDay`.
+  - Golpe final: no anfitrião conta quando `LastHitBy == 0`. No convidado, `EnemyDie` grava quem matou antes do `NetDie` (o anfitrião vira -1), e conta quando `LastHitBy` é o id deste jogador.
+- `NetManager.Score`: cada um manda os seus números quando mudam (no máximo 1 vez por segundo, e na hora quando o dia acaba) e manda de novo quando alguém entra. `ScoreRows()` junta este jogador e os amigos; o nome vem do boneco remoto.
+- `UI/ScoreboardOverlay.cs`:
+  - aparece segurando TAB (ação `scoreboard`, que dá para remapear) e por 10 s quando o dia acaba, só com amigos na partida;
+  - ★ e dourado marcam quem mais fez cada coisa, e uma linha mostra o total do grupo.
+- `run_nettest.sh` agora apaga também o `.bak` do save de co-op. Antes, o teste podia continuar um save antigo.
+- Teste de rede: 63 verificações (28 do anfitrião e 35 do convidado) — todas passam. Foto `61_scoreboard` conferida.

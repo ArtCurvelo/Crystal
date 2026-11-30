@@ -436,6 +436,15 @@ public static partial class LocTables
         list.Add(("Mude o visual do seu escavador.", "Change your excavator's look.", "Cambia el aspecto de tu excavador."));
         list.Add(("Visual do personagem", "Character look", "Aspecto del personaje"));
         list.Add(("Visual salvo", "Look saved", "Aspecto guardado"));
+        list.Add(("PLACAR DO DIA {0}", "DAY {0} SCOREBOARD", "MARCADOR DEL DÍA {0}"));
+        list.Add(("Jogador", "Player", "Jugador"));
+        list.Add(("Depósitos", "Deposits", "Depósitos"));
+        list.Add(("Fragmentos", "Fragments", "Fragmentos"));
+        list.Add(("Criaturas", "Creatures", "Criaturas"));
+        list.Add(("{0} (você)", "{0} (you)", "{0} (tú)"));
+        list.Add(("Total do grupo", "Group total", "Total del grupo"));
+        list.Add(("Sem disputa: ★ marca quem mais fez cada coisa hoje. Segure TAB para ver.", "No competition: ★ marks who did the most of each thing today. Hold TAB to see it.", "Sin competencia: ★ marca a quien más hizo cada cosa hoy. Mantén TAB para verlo."));
+        list.Add(("Placar do dia (multijogador)", "Day scoreboard (multiplayer)", "Marcador del día (multijugador)"));
         list.Add(("História", "Story", "Historia"));
         list.Add(("Cena com {0}: vocês assistem juntos.", "Scene with {0}: you watch it together.", "Escena con {0}: la ven juntos."));
         list.Add(("{0} apertou a cera no selo do Mestre. Levem o molde ao Velho Bram, na vila.", "{0} pressed the wax into the Master's seal. Take the mold to Old Bram in the village.", "{0} apretó la cera en el sello del Maestro. Lleven el molde al Viejo Bram, en la aldea."));

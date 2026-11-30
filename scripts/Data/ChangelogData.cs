@@ -13,6 +13,12 @@ public static class ChangelogData
 {
     public static readonly List<ChangelogEntry> All = new()
     {
+        new("0.37.0", "30/11/2026", "Placar do dia", new[]
+        {
+            "No multijogador, segure TAB para ver o placar do dia: Lúmens ganhos, depósitos quebrados, fragmentos e criaturas de cada um, e o total do grupo.",
+            "Sem disputa: ★ marca quem mais fez cada coisa hoje. O placar aparece sozinho quando o dia acaba.",
+            "A criatura conta para quem deu o golpe final.",
+        }),
         new("0.36.0", "30/11/2026", "A história é do grupo", new[]
         {
             "No multijogador, quando alguém vive uma cena da história (conversas com o Velho Bram, o Mestre Corvo, as HQs), os amigos assistem a mesma cena.",

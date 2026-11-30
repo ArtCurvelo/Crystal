@@ -276,6 +276,7 @@ public partial class GameState : Node
         int accepted = Math.Min(amount, FreeSpace);
         if (accepted <= 0) return 0;
         Data.Inventory[materialId] = (Data.Inventory.TryGetValue(materialId, out int c) ? c : 0) + accepted;
+        Data.DayFragments += accepted;
         Discover(def);
         InventoryChanged?.Invoke();
         return accepted;
@@ -846,6 +847,8 @@ public partial class GameState : Node
         Data.DayOver = false;
         Data.DayEarned = 0;
         Data.DayCrystals = 0;
+        Data.DayFragments = 0;
+        Data.DayKills = 0;
         Data.DayBonus = 0;
         EnsureContracts(renew: true); // encomendas entregues são trocadas por novas
         int charged = ChargerAmmoPerDay;

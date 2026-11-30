@@ -103,6 +103,21 @@ public partial class NetTest : Node
         var crawler = em.Enemies.First(e => e.Def.Kind == EnemyKind.Crawler && !e.Temporary);
         Check(await Until(() => remote.GlobalPosition.DistanceTo(crawler.Home) < 20f, 40), "convidado chegou perto do rastejante");
         Check(await Until(() => !crawler.Alive, 60), $"rastejante {crawler.NetId} morto pelo convidado morreu aqui");
+        // placar do dia
+        Check(gs.Data.DayKills == 0, "a criatura morta pelo convidado não conta no placar do anfitrião");
+        Check(await Until(() => Main.Net.ScoreRows().Any(r => !r.Me && r.Name == "Amigo" && r.Kills >= 1), 20), "placar do convidado chegou (criatura dele)");
+        Check(Main.Net.ScoreRows().Count == 2 && Main.Net.ScoreRows()[0].Me, "placar com os dois jogadores");
+        Main.Scoreboard.ShowDayEnd(5f);
+        await ToSignal(GetTree().CreateTimer(0.5), Timer.SignalName.Timeout);
+        Check(Main.Scoreboard.Showing, "placar aparece no fim do dia");
+        if (shots != null)
+        {
+            Main.Player.GlobalPosition = Town.PlazaCenter + new Vector3(3f, 0.2f, 0);
+            Main.Player.SetLook(-Mathf.Pi / 2, -0.05f);
+            await ToSignal(GetTree().CreateTimer(1.0), Timer.SignalName.Timeout);
+            GetViewport().GetTexture().GetImage().SavePng(shots.Substring(16) + "/61_scoreboard.png");
+            Main.Player.GlobalPosition = Main.World.SpawnPoint + new Vector3(0, 0.5f, 0);
+        }
         // goblins e construções
         var camp = Main.World.GoblinCamps[0];
         string gid = camp.RegionId;
@@ -170,9 +185,12 @@ public partial class NetTest : Node
         Main.Player.GlobalPosition = crawler.Home + new Vector3(2.5f, 1f, 0);
         Check(await Until(() => Main.Net.EnemyStatesReceived > 5, 20), $"recebe o movimento dos inimigos ({Main.Net.EnemyStatesReceived})");
         Check(await Until(() => Main.Player.Hp < 100f, 30), $"o rastejante do anfitrião atacou este jogador (vida {Main.Player.Hp:0})");
+        long killsBefore = gs.Data.DayKills; // o save de co-op do teste pode vir de uma rodada anterior
         crawler.TakeHit(1e9f, Main.Player.GlobalPosition, 0f);
         Check(await Until(() => !crawler.Alive, 15), "golpe deste jogador matou o rastejante (pelo anfitrião)");
         Check(await Until(() => Main.Net.DropsReceived > 0, 10), "fragmentos do rastejante vieram para quem matou");
+        Check(gs.Data.DayKills == killsBefore + 1, $"criatura conta no placar de quem deu o golpe final ({killsBefore} → {gs.Data.DayKills})");
+        Check(await Until(() => Main.Net.ScoreRows().Count == 2 && Main.Net.ScoreRows().Any(r => !r.Me && r.Name == "Anfitriao"), 20), "vê o anfitrião no placar");
         // goblins e construções
         var camp = Main.World.GoblinCamps[0];
         string gid = camp.RegionId;

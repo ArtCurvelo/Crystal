@@ -29,6 +29,7 @@ public static class InputSetup
         Key("build_next", Godot.Key.R);
         Key("swap_weapon", Godot.Key.X);
         Key("toggle_map", Godot.Key.M);
+        Key("scoreboard", Godot.Key.Tab);
         Mouse("mine", MouseButton.Left);
 
         // ---- controle ----
@@ -79,7 +80,7 @@ public static class InputSetup
         ("interact", "Interagir"), ("mine", "Minerar"), ("flashlight", "Lanterna"), ("pause", "Pausa"),
         ("quick_save", "Salvar rápido"), ("toggle_fps", "Mostrar FPS"),
         ("build", "Modo construção"), ("build_prev", "Construção anterior"), ("build_next", "Próxima construção"),
-        ("swap_weapon", "Trocar ferramenta/arma"), ("toggle_map", "Mapa"),
+        ("swap_weapon", "Trocar ferramenta/arma"), ("toggle_map", "Mapa"), ("scoreboard", "Placar do dia (multijogador)"),
     };
 
     /// <summary>Ações remapeáveis no controle (botões).</summary>

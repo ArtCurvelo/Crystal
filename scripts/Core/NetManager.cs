@@ -25,6 +25,8 @@ public partial class NetManager : Node
     public bool Active => Multiplayer.MultiplayerPeer != null && Multiplayer.MultiplayerPeer.GetConnectionStatus() == MultiplayerPeer.ConnectionStatus.Connected && _peer != null;
     public bool IsHost => _peer != null && Multiplayer.IsServer();
     public bool IsClient => _peer != null && !Multiplayer.IsServer();
+    /// <summary>Numa partida (anfitrião com a porta aberta ou convidado já dentro).</summary>
+    public bool Connected => _peer != null && (IsHost || _welcomed);
     public int PlayerCount => _remotes.Count + (_peer != null ? 1 : 0);
     public IReadOnlyDictionary<int, RemotePlayer> Remotes => _remotes;
     public string Status { get; private set; } = "";
@@ -110,6 +112,8 @@ public partial class NetManager : Node
         _remotes.Clear();
         _info.Clear();
         _slotOf.Clear();
+        _scores.Clear();
+        _lastScoreSent = "";
         _facadeOf.Clear();
         _welcomed = false;
         if (GameState.Instance != null) GameState.Instance.NetFollower = false;
@@ -184,6 +188,8 @@ public partial class NetManager : Node
         _facadeOf[id] = facadeJson;
         Main?.World?.Town?.SetLot(slot, name, ParseFacade(facadeJson), false);
     }
+
+    public int MyId => _peer != null ? Multiplayer.GetUniqueId() : 0;
 
     /// <summary>Lote ocupado por um jogador (o deste computador ou o de um remoto), para os testes.</summary>
     public int SlotOfPeer(int id) => id == Multiplayer.GetUniqueId() ? Main?.World?.Town?.LocalSlot ?? -1 : _slotOf.TryGetValue(id, out int s) ? s : -1;
@@ -357,6 +363,7 @@ public partial class NetManager : Node
         int i = (int)id;
         string name = _info.TryGetValue(i, out var inf) ? inf.name : _remotes.TryGetValue(i, out var r) ? r.PlayerName : "?";
         _info.Remove(i);
+        _scores.Remove(i);
         _facadeOf.Remove(i);
         if (_slotOf.Remove(i, out int lot)) Main?.World?.Town?.SetLot(lot, "", null, false);
         if (_remotes.TryGetValue(i, out var rp)) { if (IsInstanceValid(rp)) rp.QueueFree(); _remotes.Remove(i); }
@@ -365,6 +372,7 @@ public partial class NetManager : Node
 
     void SpawnRemote(int id, string name, string lookJson)
     {
+        _lastScoreSent = ""; // alguém novo: manda o placar de novo
         if (_remotes.ContainsKey(id) || id == Multiplayer.GetUniqueId()) return;
         Appearance a;
         try { a = JsonSerializer.Deserialize<Appearance>(lookJson) ?? new Appearance(); } catch { a = new Appearance(); }
@@ -438,6 +446,7 @@ public partial class NetManager : Node
             _goblinT = 0.2f;
             SendGoblinStates();
         }
+        if ((_scoreT -= (float)delta) <= 0) { _scoreT = 1f; SendScore(); }
         // relógio do dia (o anfitrião manda)
         if (IsHost && (_daySyncT -= (float)delta) <= 0)
         {
@@ -863,7 +872,8 @@ public partial class NetManager : Node
     void EnemyDie(int netId, int killer)
     {
         if (!_welcomed) return;
-        Main.World.Enemies?.ByNetId(netId)?.NetDie();
+        // quem deu o golpe final (o anfitrião vira -1: aqui 0 quer dizer "este jogador")
+        if (Main.World.Enemies?.ByNetId(netId) is { } dead) { dead.LastHitBy = killer == 0 ? -1 : killer; dead.NetDie(); }
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
@@ -895,6 +905,55 @@ public partial class NetManager : Node
 
     [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
     void Damaged(float amount, Vector3 from) => Main?.Player?.TakeDamage(amount, from);
+
+    // =================================================================== placar do dia
+    /// <summary>Números do dia de um jogador (cada um conta os seus; todos veem todos).</summary>
+    public readonly record struct ScoreLine(string Name, int Day, long Earned, long Crystals, long Fragments, long Kills, bool Me);
+
+    readonly Dictionary<int, ScoreLine> _scores = new();
+    float _scoreT;
+    string _lastScoreSent = "";
+
+    ScoreLine MyScore()
+    {
+        var d = GameState.Instance.Data;
+        string me = MyAppearance().Name;
+        return new ScoreLine(string.IsNullOrWhiteSpace(me) ? Loc.T("Você") : me, d.Day, d.DayEarned, d.DayCrystals, d.DayFragments, d.DayKills, true);
+    }
+
+    /// <summary>Placar: este jogador e os amigos (só os números do mesmo dia), na ordem de entrada.</summary>
+    public List<ScoreLine> ScoreRows()
+    {
+        var rows = new List<ScoreLine>();
+        if (GameState.Instance == null) return rows;
+        var me = MyScore();
+        rows.Add(me);
+        foreach (var (id, s) in _scores.OrderBy(kv => kv.Key))
+            if (_remotes.TryGetValue(id, out var rp))
+            {
+                var line = s with { Name = rp.PlayerName };
+                rows.Add(line.Day == me.Day ? line : line with { Earned = 0, Crystals = 0, Fragments = 0, Kills = 0, Day = me.Day });
+            }
+        return rows;
+    }
+
+    /// <summary>Manda os números do dia quando mudam (no máximo a cada 1 s; na hora, quando o dia acaba).</summary>
+    public void SendScore(bool now = false)
+    {
+        if (_peer == null || !(IsHost || _welcomed) || GameState.Instance == null) return;
+        var s = MyScore();
+        string key = $"{s.Day}|{s.Earned}|{s.Crystals}|{s.Fragments}|{s.Kills}";
+        if (key == _lastScoreSent && !now) return;
+        _lastScoreSent = key;
+        Rpc(MethodName.Score, s.Day, s.Earned, s.Crystals, s.Fragments, s.Kills);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void Score(int day, long earned, long crystals, long fragments, long kills)
+    {
+        int id = Multiplayer.GetRemoteSenderId();
+        _scores[id] = new ScoreLine("", day, earned, crystals, fragments, kills, false);
+    }
 
     // =================================================================== cenas da história
     public int StoryBeatsReceived { get; private set; }

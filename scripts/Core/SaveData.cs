@@ -73,6 +73,9 @@ public sealed class SaveData
     public bool DayOver { get; set; }
     public long DayEarned { get; set; }
     public long DayCrystals { get; set; }
+    /// <summary>Placar do dia: fragmentos que entraram na mochila e criaturas derrotadas hoje.</summary>
+    public long DayFragments { get; set; }
+    public long DayKills { get; set; }
     public long DayBonus { get; set; }
     // casa e árvore de habilidades
     public Dictionary<string, int> House { get; set; } = new();
@@ -161,6 +164,8 @@ public sealed class SaveData
         if (DayTimeSeconds < 0 || double.IsNaN(DayTimeSeconds)) DayTimeSeconds = 0;
         if (DayEarned < 0) DayEarned = 0;
         if (DayCrystals < 0) DayCrystals = 0;
+        if (DayFragments < 0) DayFragments = 0;
+        if (DayKills < 0) DayKills = 0;
         if (DayBonus < 0) DayBonus = 0;
         House ??= new();
         Skills ??= new();

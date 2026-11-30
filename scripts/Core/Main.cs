@@ -97,6 +97,8 @@ public partial class Main : Node
         AddChild(new OreIcons { Name = "OreIcons" });
         Net = new NetManager { Name = "Net", Main = this };
         AddChild(Net);
+        Scoreboard = new ScoreboardOverlay { Name = "Scoreboard", Rows = () => Net.Connected ? Net.ScoreRows() : null };
+        AddChild(Scoreboard);
         Net.Disconnected += why =>
         {
             if (CurrentMode == Mode.Playing) BackToMenu();
@@ -595,7 +597,7 @@ public partial class Main : Node
         World.SealedGate?.SyncToStory();
         World.Town?.SyncSeed();
         _beats.Clear();
-        if (!_storyHooked) { _storyHooked = true; gs.StoryChanged += OnStoryChanged; }
+        if (!_storyHooked) { _storyHooked = true; gs.StoryChanged += OnStoryChanged; gs.DayEnded += OnDayEndedScore; }
         foreach (var camp in World.GoblinCamps) camp.SyncState();
         if (Player == null)
         {
@@ -621,6 +623,7 @@ public partial class Main : Node
             World.Enemies.Killed += e =>
             {
                 GameState.Instance.Data.EnemiesKilled++;
+                if (e.LastHitBy == 0 || (Net != null && Net.Connected && e.LastHitBy == Net.MyId)) GameState.Instance.Data.DayKills++; // golpe final deste jogador (os dos amigos contam no computador deles)
                 if (e.Def.Guardian) GameState.Instance.DefeatGuardian(e.Def.Region);
             };
             World.Enemies.DamageTakenMultiplier = () => GameState.Instance.DamageTakenMultiplier;
@@ -988,6 +991,15 @@ public partial class Main : Node
 
     // ----------------------------------------------------------------- história no multijogador
     bool _storyHooked;
+    public ScoreboardOverlay Scoreboard { get; private set; }
+
+    /// <summary>Fim do dia no multijogador: manda os números finais e mostra o placar.</summary>
+    void OnDayEndedScore()
+    {
+        if (Net == null || !Net.Connected) return;
+        Net.SendScore(true);
+        Scoreboard?.ShowDayEnd();
+    }
     readonly System.Collections.Generic.Queue<(string beat, string who)> _beats = new();
     public int BeatsPlayed { get; private set; }
     public int PendingBeats => _beats.Count;
@@ -1491,6 +1503,7 @@ public partial class Main : Node
         if (World == null) return;
         if (_booting) return;
         ProcessBeats();
+        if (Scoreboard != null) Scoreboard.Held = CurrentMode == Mode.Playing && !AnyModal() && Input.IsActionPressed("scoreboard");
         if (CurrentMode == Mode.Menu)
         {
             _menuT += (float)delta * 0.08f;

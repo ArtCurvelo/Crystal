@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/.."
 source /home/user/tools/env.sh 2>/dev/null || true
 LOG=$(mktemp -d)
-rm -f ~/.local/share/CrystalExcavator/coop_*.json ~/.local/share/CrystalExcavator/nettest_host.json*
+rm -f ~/.local/share/CrystalExcavator/coop_* ~/.local/share/CrystalExcavator/nettest_host.json*
 timeout 240 "$GODOT" --headless --path . -- --nettest=host > "$LOG/host.log" 2>&1 &
 HOST=$!
 sleep 2
