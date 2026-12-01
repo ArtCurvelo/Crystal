@@ -7,5 +7,5 @@ namespace CrystalExcavator.Core;
 /// </summary>
 public static class BuildInfo
 {
-    public const string CodeVersion = "0.38.0";
+    public const string CodeVersion = "0.39.0";
 }
