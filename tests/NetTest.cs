@@ -60,6 +60,9 @@ public partial class NetTest : Node
         Check(Main.Buildings.Place(BuildIds.Light, Main.World.SpawnPoint + new Vector3(-4, 0, -4), 0) != null && gs.Data.Money == 0, "poste colocado antes de abrir a partida");
         Check(Main.Net.Host(Port) == Error.Ok, "abriu a partida");
         Check(await Until(() => Main.Net.Remotes.Count == 1, 60), "convidado entrou");
+        Check(Enemy.GroupSize == 2 && Mathf.IsEqualApprox(Crystal.GroupRespawnRate, 1.5f), $"grupo de 2: criaturas mais fortes, depósitos mais rápidos ({Enemy.GroupSize}, {Crystal.GroupRespawnRate})");
+        var someone = Main.World.Enemies.Enemies.First(e => !e.Def.Guardian && !e.Def.Boss && !e.Temporary);
+        Check(Mathf.IsEqualApprox(someone.MaxHp, someone.Def.Hp * 1.5f) && Mathf.IsEqualApprox(someone.Hp, someone.MaxHp), $"vida das criaturas +50% ({someone.Hp}/{someone.MaxHp})");
         var town = Main.World.Town;
         Check(town.LocalSlot == 0 && town.Lots[0].Mine && town.DoorOutside != null, "anfitrião fica com a casa de sempre (lote 0)");
         Check(town.Lots[1].Owner == "Amigo" && !town.Lots[1].Mine && town.Lots[1].OtherDoor != null, $"casa do convidado no lote 1 ({town.Lots[1].Owner})");
@@ -140,6 +143,7 @@ public partial class NetTest : Node
         // espera o convidado terminar
         await Until(() => Main.Net.Remotes.Count == 0, 40);
         Check(await Until(() => string.IsNullOrEmpty(town.Lots[1].Owner), 5), "convidado saiu: o lote dele fica vago");
+        Check(Enemy.GroupSize == 1 && Mathf.IsEqualApprox(Crystal.GroupRespawnRate, 1f), "convidado saiu: dificuldade volta ao normal");
     }
 
     async Task RunClient()
@@ -155,6 +159,7 @@ public partial class NetTest : Node
         var gs = GameState.Instance;
         Check(gs.NetFollower && SaveSystem.SavePath.Contains("coop_"), "usa um save só de co-op (o de um jogador fica intacto)");
         Check(Main.Net.Remotes.Count == 1, "vê o anfitrião");
+        Check(Enemy.GroupSize == 2, "aqui também é um grupo de 2");
         Check(gs.Data.Buildings.Any(b => b.Type == BuildIds.Light && b.Id < 100000) && gs.Data.Buildings.All(b => b.Queue.Count == 0), "construções do anfitrião vieram na entrada");
         Check(gs.Data.NextBuildingId >= 100000, $"ids das construções do convidado não batem com as do anfitrião ({gs.Data.NextBuildingId})");
         var town = Main.World.Town;

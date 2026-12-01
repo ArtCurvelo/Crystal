@@ -436,6 +436,10 @@ public static partial class LocTables
         list.Add(("Mude o visual do seu escavador.", "Change your excavator's look.", "Cambia el aspecto de tu excavador."));
         list.Add(("Visual do personagem", "Character look", "Aspecto del personaje"));
         list.Add(("Visual salvo", "Look saved", "Aspecto guardado"));
+        list.Add(("Grupo de {0}", "Group of {0}", "Grupo de {0}"));
+        list.Add(("Criaturas com +{0}% de vida (Guardiões e chefão +{1}%) e depósitos renascendo {2:0.#}× mais rápido.", "Creatures have +{0}% health (Guardians and boss +{1}%) and deposits regrow {2:0.#}× faster.", "Criaturas con +{0}% de vida (Guardianes y jefe +{1}%) y depósitos que renacen {2:0.#}× más rápido."));
+        list.Add(("Sozinho de novo", "Alone again", "Solo otra vez"));
+        list.Add(("Criaturas e depósitos voltaram ao normal.", "Creatures and deposits are back to normal.", "Criaturas y depósitos volvieron a la normalidad."));
         list.Add(("PLACAR DO DIA {0}", "DAY {0} SCOREBOARD", "MARCADOR DEL DÍA {0}"));
         list.Add(("Jogador", "Player", "Jugador"));
         list.Add(("Depósitos", "Deposits", "Depósitos"));

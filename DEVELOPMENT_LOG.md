@@ -744,3 +744,14 @@ Pedido do diretor: formações gigantes e vários minérios; depois, "vê se a d
   - ★ e dourado marcam quem mais fez cada coisa, e uma linha mostra o total do grupo.
 - `run_nettest.sh` agora apaga também o `.bak` do save de co-op. Antes, o teste podia continuar um save antigo.
 - Teste de rede: 63 verificações (28 do anfitrião e 35 do convidado) — todas passam. Foto `61_scoreboard` conferida.
+
+## 30/11/2026 — Multiplayer: equilíbrio para grupo (v0.38.0)
+- `Enemy.GroupSize` tem o mesmo valor em todos os computadores (cada um sabe quantos jogadores estão na partida).
+  - `MaxHp = Def.Hp × GroupHpScale`: +50% por amigo nas criaturas comuns e +75% nos Guardiões e no Mestre Corvo. Com 4 jogadores fica 2,5× e 3,25×.
+  - Barra, fases do chefão, recuperação ao desistir e renascimento usam `MaxHp`.
+  - Quando o grupo muda, `RescaleHp` mantém a proporção da vida.
+- `Crystal.GroupRespawnRate`: os depósitos renascem +50% mais rápido por amigo. Só o anfitrião decide o renascimento, então só ele aplica.
+- `NetManager.ApplyGroupBalance()` roda quando alguém entra, sai ou quando a partida acaba, e avisa o grupo ("Grupo de N...", "Sozinho de novo").
+- O dano das criaturas não muda: cada um apanha individualmente.
+- Dinheiro: cada um ganha o seu e paga as próprias melhorias com o caixa do grupo, então fica equilibrado sem ajuste.
+- Testes: `TestGroupBalance` e 67 verificações no teste de rede (31 do anfitrião e 36 do convidado).

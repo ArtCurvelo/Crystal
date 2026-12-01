@@ -36,6 +36,14 @@ public partial class Enemy : CharacterBody3D
     public EnemyDef Def;
     public Vector3 Home;
     public float Hp { get; private set; }
+    /// <summary>
+    /// Multijogador: quantos jogadores estão na partida (a vida das criaturas cresce com o grupo).
+    /// Mesmo valor em todos os computadores, porque cada um sabe quantos estão na partida.
+    /// </summary>
+    public static int GroupSize = 1;
+    /// <summary>Quanto a vida cresce: +50% por amigo nas criaturas comuns, +75% nos Guardiões e no chefão.</summary>
+    public static float GroupHpScale(EnemyDef def, int players) => 1f + Mathf.Max(0, players - 1) * (def.Guardian || def.Boss ? 0.75f : 0.5f);
+    public float MaxHp => Def.Hp * GroupHpScale(Def, GroupSize);
     public State Mode { get; private set; } = State.Idle;
     float _seeT;
     bool _seesCached;
@@ -48,7 +56,7 @@ public partial class Enemy : CharacterBody3D
     int _attack;
     float _summonCd;
     /// <summary>Fase do chefão: 1 (cheio), 2 (abaixo de 2/3), 3 (abaixo de 1/3, enfurecido).</summary>
-    public int Phase => Hp > Def.Hp * 0.66f ? 1 : Hp > Def.Hp * 0.33f ? 2 : 3;
+    public int Phase => Hp > MaxHp * 0.66f ? 1 : Hp > MaxHp * 0.33f ? 2 : 3;
     float Fury => Def.Boss ? (Phase == 3 ? 1.35f : Phase == 2 ? 1.15f : 1f) : 1f;
 
     Node3D _body, _armL, _armR, _head;
@@ -65,7 +73,7 @@ public partial class Enemy : CharacterBody3D
     public Enemy(EnemyDef def, Vector3 home, int seed)
     {
         Def = def; Home = home; _rng = new Random(seed);
-        Hp = def.Hp;
+        Hp = def.Hp * GroupHpScale(def, GroupSize);
         CollisionLayer = EnemyLayer;
         CollisionMask = PlayerController.WorldLayer;
         FloorMaxAngle = Mathf.DegToRad(50);
@@ -415,6 +423,14 @@ public partial class Enemy : CharacterBody3D
 
     // ------------------------------------------------------------------ multijogador (convidado)
     /// <summary>Estado vindo do anfitrião (~10 por segundo).</summary>
+    /// <summary>O grupo mudou de tamanho: mantém a proporção da vida (a barra não pula).</summary>
+    public void RescaleHp(int oldPlayers)
+    {
+        if (!Alive) return;
+        float oldMax = Def.Hp * GroupHpScale(Def, oldPlayers);
+        if (oldMax > 0) Hp = Hp / oldMax * MaxHp;
+    }
+
     public void NetState(Vector3 pos, float yaw, float hp, int mode)
     {
         if (Mode == State.Dead && mode != (int)State.Dead) { Mode = State.Idle; Visible = true; CollisionLayer = EnemyLayer; GlobalPosition = pos; }
@@ -451,7 +467,7 @@ public partial class Enemy : CharacterBody3D
         Rotation = new Vector3(0, Mathf.LerpAngle(Rotation.Y, _netYaw, Mathf.Min(1f, dt * 10f)), 0);
         _flash = Mathf.Max(0, _flash - dt * 5f);
         _skinMat.EmissionEnergyMultiplier = _flash * 2.5f;
-        if (_barShow > 0) { _barShow -= dt; _bar.Visible = true; _barFill.Scale = new Vector3(Mathf.Max(0.01f, Hp / Def.Hp), 1, 1); _barFill.Position = new Vector3(-(1f - Hp / Def.Hp) * 0.5f, 0, 0.001f); }
+        if (_barShow > 0) { _barShow -= dt; _bar.Visible = true; _barFill.Scale = new Vector3(Mathf.Max(0.01f, Hp / MaxHp), 1, 1); _barFill.Position = new Vector3(-(1f - Hp / MaxHp) * 0.5f, 0, 0.001f); }
         else _bar.Visible = false;
         Animate(dt, (GlobalPosition - before).Length() / Mathf.Max(dt, 0.001f));
     }
@@ -470,7 +486,7 @@ public partial class Enemy : CharacterBody3D
 
     void Respawn()
     {
-        Hp = Def.Hp;
+        Hp = MaxHp;
         Mode = State.Idle;
         GlobalPosition = Home;
         Velocity = Vector3.Zero;
@@ -498,7 +514,7 @@ public partial class Enemy : CharacterBody3D
         _t += dt;
         _flash = Mathf.Max(0, _flash - dt * 5f);
         _skinMat.EmissionEnergyMultiplier = _flash * 2.5f;
-        if (_barShow > 0) { _barShow -= dt; _bar.Visible = true; _barFill.Scale = new Vector3(Mathf.Max(0.01f, Hp / Def.Hp), 1, 1); _barFill.Position = new Vector3(-(1f - Hp / Def.Hp) * 0.5f, 0, 0.001f); }
+        if (_barShow > 0) { _barShow -= dt; _bar.Visible = true; _barFill.Scale = new Vector3(Mathf.Max(0.01f, Hp / MaxHp), 1, 1); _barFill.Position = new Vector3(-(1f - Hp / MaxHp) * 0.5f, 0, 0.001f); }
         else _bar.Visible = false;
 
         var vel = Velocity;
@@ -534,7 +550,7 @@ public partial class Enemy : CharacterBody3D
                 if (tw.Length() > 0.4f && !Def.Stationary) want = tw.Normalized() * Def.Speed * 0.35f;
                 break;
             case State.Chase:
-                if (home > 30f || !sees && pd > Def.Aggro * 1.6f) { Mode = State.Idle; _wander = Home; Hp = Mathf.Min(Def.Hp, Hp + Def.Hp * 0.5f); break; }
+                if (home > 30f || !sees && pd > Def.Aggro * 1.6f) { Mode = State.Idle; _wander = Home; Hp = Mathf.Min(MaxHp, Hp + MaxHp * 0.5f); break; }
                 if (Def.Boss && sees && BossRanged(toP.Length())) { Mode = State.Windup; _timer = Def.Windup / Fury; break; }
                 if (toP.Length() <= Def.Range && (Def.Projectile <= 0 || sees)) { Mode = State.Windup; _timer = Def.Windup / Fury; break; }
                 if (!Def.Stationary) want = toP.Normalized() * Def.Speed * Fury;

@@ -781,7 +781,7 @@ public partial class Hud : CanvasLayer
         if (_bossPanel.Visible != showBoss) _bossPanel.Visible = showBoss;
         if (showBoss)
         {
-            _bossBar.Value = boss.Hp / boss.Def.Hp;
+            _bossBar.Value = boss.Hp / boss.MaxHp;
             _bossName.Text = boss.Def.Name.ToUpper() + (boss.Phase == 3 ? "  ·  " + Loc.T("ENFURECIDO") : boss.Phase == 2 ? "  ·  " + Loc.T("FASE 2") : "");
         }
         long debt = gs.Data.Debt;

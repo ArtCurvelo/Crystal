@@ -75,6 +75,7 @@ public partial class TestRunner : Node
             Run("Relatório de desempenho", TestPerfReport);
             Run("Jornal de atualizações", TestChangelog);
             Run("Visual do personagem", TestAppearance);
+            Run("Equilíbrio para grupo", TestGroupBalance);
             Run("Vila: encomendas do quadro", () =>
             {
                 Fresh(); GS.NewGame();
@@ -1880,6 +1881,25 @@ public partial class TestRunner : Node
         Settings.Data.LastSeenChangelog = ChangelogData.Latest.Version;
         Check(!MainMenu.HasUnseenNews, "depois de abrir: sem destaque");
         Settings.Data.LastSeenChangelog = before;
+    }
+
+    void TestGroupBalance()
+    {
+        var normal = EnemyData.All.First(d => !d.Guardian && !d.Boss);
+        var boss = EnemyData.All.First(d => d.Boss);
+        Check(Enemy.GroupHpScale(normal, 1) == 1f && Enemy.GroupHpScale(boss, 1) == 1f, "sozinho: vida normal");
+        Check(Mathf.IsEqualApprox(Enemy.GroupHpScale(normal, 4), 2.5f) && Mathf.IsEqualApprox(Enemy.GroupHpScale(boss, 4), 3.25f), "grupo de 4: comuns 2,5×, chefão 3,25×");
+        Check(Mathf.IsEqualApprox(NetManager.GroupRespawn(1), 1f) && Mathf.IsEqualApprox(NetManager.GroupRespawn(3), 2f), "depósitos renascem mais rápido com mais gente");
+        Enemy.GroupSize = 1;
+        var e = new Enemy(normal, Vector3.Zero, 1);
+        Check(Mathf.IsEqualApprox(e.Hp, normal.Hp) && Mathf.IsEqualApprox(e.MaxHp, normal.Hp), "criatura começa com a vida normal");
+        Enemy.GroupSize = 3;
+        e.RescaleHp(1);
+        Check(Mathf.IsEqualApprox(e.Hp, normal.Hp * 2f) && Mathf.IsEqualApprox(e.MaxHp, normal.Hp * 2f), "amigos entram: vida cresce na mesma proporção");
+        Enemy.GroupSize = 1;
+        e.RescaleHp(3);
+        Check(Mathf.IsEqualApprox(e.Hp, normal.Hp), "amigos saem: volta ao normal");
+        e.Free();
     }
 
     void TestAppearance()

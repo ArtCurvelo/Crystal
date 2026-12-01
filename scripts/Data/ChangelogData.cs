@@ -13,6 +13,12 @@ public static class ChangelogData
 {
     public static readonly List<ChangelogEntry> All = new()
     {
+        new("0.38.0", "30/11/2026", "Equilíbrio para grupo", new[]
+        {
+            "No multijogador, as criaturas ficam mais resistentes com mais gente: +50% de vida por amigo (Guardiões e Mestre Corvo +75%).",
+            "Os depósitos renascem mais rápido com o grupo maior (+50% por amigo), para ter minério para todos.",
+            "Quando alguém sai, tudo se ajusta na hora, sem a barra de vida pular.",
+        }),
         new("0.37.0", "30/11/2026", "Placar do dia", new[]
         {
             "No multijogador, segure TAB para ver o placar do dia: Lúmens ganhos, depósitos quebrados, fragmentos e criaturas de cada um, e o total do grupo.",

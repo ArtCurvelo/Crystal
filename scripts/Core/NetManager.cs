@@ -110,6 +110,7 @@ public partial class NetManager : Node
         _peer = null;
         foreach (var r in _remotes.Values) if (IsInstanceValid(r)) r.QueueFree();
         _remotes.Clear();
+        ApplyGroupBalance(silent: true);
         _info.Clear();
         _slotOf.Clear();
         _scores.Clear();
@@ -336,6 +337,7 @@ public partial class NetManager : Node
             }
         }
         _welcomed = true;
+        if (Enemy.GroupSize > 1) NotifyGroup();
         SnapshotShared();
         SetStatus(Loc.F("Você entrou na partida de {0}.", string.IsNullOrEmpty(w.HostName) ? Loc.T("Anfitrião") : w.HostName));
         gs.Notify(Loc.T("Multijogador"), Status, NotifyKind.Success);
@@ -367,6 +369,7 @@ public partial class NetManager : Node
         _facadeOf.Remove(i);
         if (_slotOf.Remove(i, out int lot)) Main?.World?.Town?.SetLot(lot, "", null, false);
         if (_remotes.TryGetValue(i, out var rp)) { if (IsInstanceValid(rp)) rp.QueueFree(); _remotes.Remove(i); }
+        ApplyGroupBalance();
         if (_welcomed) GameState.Instance?.Notify(Loc.F("{0} saiu da partida", name), "", NotifyKind.Info);
     }
 
@@ -380,6 +383,7 @@ public partial class NetManager : Node
         var rp = new RemotePlayer(id, name, a) { Name = "Remote_" + id };
         (Main?.World?.GetParent() ?? this).AddChild(rp);
         _remotes[id] = rp;
+        ApplyGroupBalance(silent: !_welcomed && !IsHost);
     }
 
     // =================================================================== compartilhado (dinheiro, regiões, história, dia)
@@ -905,6 +909,32 @@ public partial class NetManager : Node
 
     [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
     void Damaged(float amount, Vector3 from) => Main?.Player?.TakeDamage(amount, from);
+
+    // =================================================================== equilíbrio para grupo
+    /// <summary>Depósitos renascem +50% mais rápido por amigo (com 4: 2,5×).</summary>
+    public static float GroupRespawn(int players) => 1f + Math.Max(0, players - 1) * 0.5f;
+
+    /// <summary>Ajusta a dificuldade ao tamanho do grupo (vida das criaturas, renascimento dos depósitos).</summary>
+    public void ApplyGroupBalance(bool silent = false)
+    {
+        int n = _peer != null ? Math.Clamp(_remotes.Count + 1, 1, MaxPlayers) : 1;
+        if (n == Enemy.GroupSize) return;
+        int old = Enemy.GroupSize;
+        Enemy.GroupSize = n;
+        Crystal.GroupRespawnRate = GroupRespawn(n);
+        if (Main?.World?.Enemies is { } em) foreach (var e in em.Enemies) e.RescaleHp(old);
+        if (!silent) NotifyGroup();
+    }
+
+    void NotifyGroup()
+    {
+        int n = Enemy.GroupSize;
+        if (GameState.Instance == null) return;
+        if (n > 1)
+            GameState.Instance.Notify(Loc.F("Grupo de {0}", n), Loc.F("Criaturas com +{0}% de vida (Guardiões e chefão +{1}%) e depósitos renascendo {2:0.#}× mais rápido.", (n - 1) * 50, (n - 1) * 75, GroupRespawn(n)), NotifyKind.Info);
+        else
+            GameState.Instance.Notify(Loc.T("Sozinho de novo"), Loc.T("Criaturas e depósitos voltaram ao normal."), NotifyKind.Info);
+    }
 
     // =================================================================== placar do dia
     /// <summary>Números do dia de um jogador (cada um conta os seus; todos veem todos).</summary>

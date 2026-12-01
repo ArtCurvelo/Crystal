@@ -35,6 +35,8 @@ public partial class Crystal : StaticBody3D
     float _respawnTimer;
     /// <summary>Acelera o renascimento quando a região está esgotada (ajustado pelo WorldBuilder).</summary>
     public float RespawnRate = 1f;
+    /// <summary>Multijogador: com mais gente minerando, os depósitos renascem mais rápido (decidido no anfitrião).</summary>
+    public static float GroupRespawnRate = 1f;
     float _flash;
     float _shake;
     float _baseEnergy = 1.1f;
@@ -145,7 +147,7 @@ public partial class Crystal : StaticBody3D
         {
             case CrystalState.Broken:
                 if (NetFollower) { SetProcess(false); return; } // o anfitrião manda renascer
-                _respawnTimer -= dt * RespawnRate;
+                _respawnTimer -= dt * RespawnRate * GroupRespawnRate;
                 if (_respawnTimer <= 0) BeginRegrow();
                 return;
             case CrystalState.Growing:
