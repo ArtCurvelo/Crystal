@@ -13,6 +13,12 @@ public static class ChangelogData
 {
     public static readonly List<ChangelogEntry> All = new()
     {
+        new("0.39.0", "01/12/2026", "Atualizações que não ficam pela metade", new[]
+        {
+            "Corrigido: em alguns computadores a atualização trocava só os dados e o jogo ficava sem os botões e as novidades novas.",
+            "Se isso acontecer de novo, o jogo percebe sozinho e oferece consertar.",
+            "O jornal de Novidades agora também está em inglês e espanhol; vila um pouco mais leve.",
+        }),
         new("0.38.0", "30/11/2026", "Equilíbrio para grupo", new[]
         {
             "No multijogador, as criaturas ficam mais resistentes com mais gente: +50% de vida por amigo (Guardiões e Mestre Corvo +75%).",

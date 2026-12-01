@@ -23,6 +23,9 @@ if [ "${BUMP:-patch}" = "minor" ]; then NEW="$MA.$((MI + 1)).0"; else NEW="$MA.$
 # o jornal de atualizações (botão Novidades) precisa da entrada da versão nova
 grep -q "new(\"$NEW\"" scripts/Data/ChangelogData.cs || { echo "Falta a entrada v$NEW em scripts/Data/ChangelogData.cs (jornal de atualizações): publicação cancelada."; exit 1; }
 sed -i "s/^config\/version=\"$OLD\"/config\/version=\"$NEW\"/" project.godot
+# a versão também vai para o código (.dll): o jogo percebe quando só o .pck foi trocado
+sed -i "s/CodeVersion = \"[^\"]*\"/CodeVersion = \"$NEW\"/" scripts/Core/BuildInfo.cs
+grep -q "CodeVersion = \"$NEW\"" scripts/Core/BuildInfo.cs || { echo "BuildInfo.cs não atualizou"; exit 1; }
 echo "$OLD -> $NEW"
 
 echo "== Exportação"
@@ -71,7 +74,7 @@ rm -f .git/updates-index
 for i in 1 2 3 4; do git push -f origin "$COMMIT:refs/heads/updates" && break || sleep $((i * 2)); done
 
 echo "== Versão no main"
-git add project.godot dist/
+git add project.godot scripts/Core/BuildInfo.cs dist/
 git commit -q -m "Publica atualização v$NEW: $NOTES
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

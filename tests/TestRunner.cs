@@ -1401,6 +1401,9 @@ public partial class TestRunner : Node
         Check(bat.Contains("PID eq 1234") && bat.Contains(@"C:\Jogo\data_CrystalExcavator_windows_x86_64\CrystalExcavator.dll") && bat.Contains("start \"\" \"C:\\Jogo\\CrystalExcavator.exe\"") && bat.Contains("\r\n"),
             "script de aplicação espera o jogo fechar, copia os arquivos e reabre");
         Check(!bat.Contains("--continue"), "aberto do menu inicial: reabre no menu");
+        Check(bat.Contains("move /Y \"C:\\Jogo\\data_CrystalExcavator_windows_x86_64\\CrystalExcavator.dll\" \"C:\\Jogo\\data_CrystalExcavator_windows_x86_64\\CrystalExcavator.dll.antigo\"") && bat.Contains("fc /B") && bat.Contains("goto try2") && bat.Contains("FALHOU"),
+            "script renomeia a .dll antiga antes de copiar, confere a cópia, tenta de novo e registra falhas");
+        Check(BuildInfo.CodeVersion == UpdateManager.CurrentVersion && !UpdateManager.CodeStale, $"versão do código ({BuildInfo.CodeVersion}) igual à dos dados ({UpdateManager.CurrentVersion})");
         string bat2 = System.IO.File.ReadAllText(UpdateManager.WriteApplyScript(dir, @"C:\Jogo", @"C:\Jogo\CrystalExcavator.exe", files, 1234, true));
         Check(bat2.Contains("start \"\" \"C:\\Jogo\\CrystalExcavator.exe\" -- --continue"), "atualizado no meio da sessão: reabre direto na partida");
         Check(!UpdateManager.Supported, "verificação desativada fora do executável Windows");
@@ -1869,6 +1872,9 @@ public partial class TestRunner : Node
         var all = ChangelogData.All;
         Check(all.Count > 5 && all.All(e => e.Highlights.Length > 0 && !string.IsNullOrWhiteSpace(e.Title)), "jornal de atualizações com entradas");
         Check(all.Select(e => e.Version).Distinct().Count() == all.Count, "versões sem repetir");
+        // o jornal aparece em inglês e espanhol também: toda entrada nova precisa de tradução
+        var semTraducao = all.SelectMany(e => e.Highlights.Prepend(e.Title)).Where(t => !LocTables.En.ContainsKey(t) || !LocTables.Es.ContainsKey(t)).ToList();
+        Check(semTraducao.Count == 0, "jornal traduzido para inglês e espanhol" + (semTraducao.Count > 0 ? ": falta " + semTraducao[0] : ""));
         bool sorted = true;
         for (int i = 1; i < all.Count; i++) sorted &= ChangelogData.Newer(all[i - 1].Version, all[i].Version);
         Check(sorted, "versão mais nova em cima");

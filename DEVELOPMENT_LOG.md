@@ -755,3 +755,20 @@ Pedido do diretor: formações gigantes e vários minérios; depois, "vê se a d
 - O dano das criaturas não muda: cada um apanha individualmente.
 - Dinheiro: cada um ganha o seu e paga as próprias melhorias com o caixa do grupo, então fica equilibrado sem ajuste.
 - Testes: `TestGroupBalance` e 67 verificações no teste de rede (31 do anfitrião e 36 do convidado).
+
+## 01/12/2026 — Atualização pela metade corrigida, jornal traduzido, vila mais leve (v0.39.0)
+- **Problema relatado pelo diretor:** o menu mostrava v0.38.0, mas sem os botões Multijogador e Novidades. Ou seja, o .pck foi trocado, mas a .dll ficou antiga.
+  - A .dll publicada estava certa (conferida baixando do ramo updates). O problema era a troca no PC.
+  - O jogo fica em `%LOCALAPPDATA%\Programs`, que tem permissão de escrita, então a causa provável é a .dll ainda presa logo depois do jogo fechar. O script copiava com `>nul` e não via o erro.
+- **Correção:**
+  - o script de aplicação espera 2 s;
+  - para cada arquivo: renomeia o antigo para `.antigo` (o Windows deixa renomear arquivo em uso), copia, confere com `fc /B`, tenta de novo até 15 vezes e, se não der, devolve o antigo;
+  - grava OK/FALHOU em `user://atualizacao_log.txt`.
+- **Detecção:**
+  - `Core/BuildInfo.CodeVersion` guarda a versão dentro da .dll, e o `publish_update.sh` troca esse número e faz o commit dele;
+  - se a versão do código for diferente da versão dos dados, o atualizador entra em modo **conserto** (baixa a mesma versão de novo, com a tela "ATUALIZAÇÃO INCOMPLETA");
+  - se o conserto falhar de novo, oferece o instalador completo.
+- **Para quem já está com a .dll antiga** (o diretor): o atualizador antigo vai repetir o erro. É preciso reinstalar uma vez pelo `dist/CrystalExcavator-Setup.exe`, e o save fica intacto.
+- O jornal de Novidades foi traduzido (92 textos), e `TestChangelog` agora falha se uma entrada ficar sem inglês ou espanhol.
+- Vila: cada lote de jogador agrupa as próprias malhas ao ser montado (564 → 477 chamadas de desenho na vista da praça).
+- Medição atual (OpenGL, Baixa, sem placa de vídeo): média 15,8 FPS, igual à rodada anterior. O multijogador não pesou.

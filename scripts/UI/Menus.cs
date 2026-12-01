@@ -763,8 +763,11 @@ public partial class UpdateScreen : ModalScreen
     public void Show(UpdateManifest m)
     {
         // o que mudou fica no jornal de atualizações (botão Novidades do menu), depois de atualizar
-        _notes.Text = Loc.F("Versão instalada: v{0}   →   nova: v{1}", UpdateManager.CurrentVersion, m.Version) + "\n\n" +
-                      Loc.T("Depois de atualizar, veja o que mudou no botão NOVIDADES do menu inicial.");
+        _title.Text = Loc.T(Updater.Repairing ? "ATUALIZAÇÃO INCOMPLETA" : "NOVA VERSÃO DISPONÍVEL");
+        _notes.Text = Updater.Repairing
+            ? Loc.F("Os dados do jogo estão na v{0}, mas o código ficou na v{1} (por isso faltam botões e novidades). Baixe de novo para consertar.", UpdateManager.CurrentVersion, BuildInfo.CodeVersion)
+            : Loc.F("Versão instalada: v{0}   →   nova: v{1}", UpdateManager.CurrentVersion, m.Version) + "\n\n" +
+              Loc.T("Depois de atualizar, veja o que mudou no botão NOVIDADES do menu inicial.");
         if (Updater.NeedsFullInstaller)
         {
             _status.Text = Loc.T("Esta versão usa um motor novo e precisa do instalador completo.");

@@ -46,7 +46,7 @@ public partial class PlayerLot : Node3D
         Mine = mine;
         Look = look?.Clone();
         Door = null; OtherDoor = null;
-        if (string.IsNullOrEmpty(owner) && !mine) { BuildVacant(); return; }
+        if (string.IsNullOrEmpty(owner) && !mine) { BuildVacant(); if (IsInsideTree()) StaticBatcher.Batch(_body); return; }
         BuildHouse(_body, look ?? new HouseLook(), solid);
         var sign = new Label3D
         {
@@ -65,6 +65,8 @@ public partial class PlayerLot : Node3D
             OtherDoor = new FriendDoor { Owner = owner, Position = doorAt, Rotation = new Vector3(0, -Mathf.Pi / 2, 0) };
             _body.AddChild(OtherDoor);
         }
+        // peças com o mesmo material viram uma malha só (o lote é remontado quando o dono muda)
+        if (IsInsideTree()) StaticBatcher.Batch(_body);
     }
 
     void BuildVacant()
