@@ -13,6 +13,12 @@ public static class ChangelogData
 {
     public static readonly List<ChangelogEntry> All = new()
     {
+        new("0.40.0", "17/12/2026", "Salas com código", new[]
+        {
+            "Multijogador mais simples: \"Criar sala\" gera um código curto (ex.: K7M2-QX4A) para passar aos amigos. Sem digitar IP nem porta.",
+            "Quem vai entrar vê sozinho as salas da mesma rede (mesmo Wi-Fi ou roteador) numa lista, e é só clicar; ou digita o código.",
+            "Na partida, segure TAB para ver o código da sala de novo.",
+        }),
         new("0.39.0", "01/12/2026", "Atualizações que não ficam pela metade", new[]
         {
             "Corrigido: em alguns computadores a atualização trocava só os dados e o jogo ficava sem os botões e as novidades novas.",

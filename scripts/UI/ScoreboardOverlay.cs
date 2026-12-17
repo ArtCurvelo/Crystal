@@ -13,6 +13,9 @@ namespace CrystalExcavator.UI;
 public partial class ScoreboardOverlay : CanvasLayer
 {
     public Func<List<NetManager.ScoreLine>> Rows;
+    /// <summary>Código da sala (só para quem criou): aparece em cima do placar.</summary>
+    public Func<string> Code;
+    Label _code;
     public bool Held;
     float _showFor;
     PanelContainer _panel;
@@ -37,6 +40,8 @@ public partial class ScoreboardOverlay : CanvasLayer
         _panel.AddChild(v);
         _title = UiTheme.Label("", 22, UiTheme.Gold, true, HorizontalAlignment.Center);
         v.AddChild(_title);
+        _code = UiTheme.Label("", 26, UiTheme.Cyan, true, HorizontalAlignment.Center);
+        v.AddChild(_code);
         _grid = new GridContainer { Columns = 5 };
         _grid.AddThemeConstantOverride("h_separation", 26);
         _grid.AddThemeConstantOverride("v_separation", 6);
@@ -53,12 +58,16 @@ public partial class ScoreboardOverlay : CanvasLayer
         if (_showFor > 0) _showFor -= (float)delta;
         bool show = (Held || _showFor > 0) && Rows != null;
         var rows = show ? Rows() : null;
-        if (rows == null || rows.Count < 2) show = false; // só faz sentido com amigos
+        string code = show ? Code?.Invoke() ?? "" : "";
+        // sozinho só aparece para quem criou a sala (para ver o código); placar mesmo, só com amigos
+        if (rows == null || (rows.Count < 2 && string.IsNullOrEmpty(code))) show = false;
         if (_panel.Visible != show) _panel.Visible = show;
         if (!show) return;
-        string key = string.Join(";", rows.Select(r => $"{r.Name}|{r.Day}|{r.Earned}|{r.Crystals}|{r.Fragments}|{r.Kills}"));
+        string key = code + "#" + string.Join(";", rows.Select(r => $"{r.Name}|{r.Day}|{r.Earned}|{r.Crystals}|{r.Fragments}|{r.Kills}"));
         if (key == _last) return;
         _last = key;
+        _code.Visible = !string.IsNullOrEmpty(code);
+        _code.Text = Loc.F("CÓDIGO DA SALA: {0}", code) + (rows.Count < 2 ? "\n" + Loc.T("Esperando amigos… eles acham a sala na lista ou digitam o código.") : "");
         Fill(rows);
         _panel.ResetSize();
         _panel.Position = new Vector2((GetViewport().GetVisibleRect().Size.X - _panel.Size.X) / 2, 110);

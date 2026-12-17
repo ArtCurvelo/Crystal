@@ -19,6 +19,15 @@ public partial class NetManager : Node
 {
     public const int DefaultPort = 24565;
     public const int MaxPlayers = 4;
+    /// <summary>Porta do anúncio da sala na rede (as salas aparecem sozinhas na tela de quem vai entrar).</summary>
+    public const int BeaconPort = 24600;
+    public const string BeaconTag = "CRYSTALEX1";
+    /// <summary>Código da sala (o da rede de casa primeiro) e, se o computador tiver outras redes (Radmin VPN), os outros.</summary>
+    public string RoomCodeText { get; private set; } = "";
+    public List<(string code, string ip)> RoomCodes { get; } = new();
+    public int HostPort { get; private set; }
+    PacketPeerUdp _beacon;
+    float _beaconT;
     public static NetManager Instance { get; private set; }
 
     public Main Main;
@@ -57,7 +66,7 @@ public partial class NetManager : Node
         Multiplayer.PeerConnected += OnPeerConnected;
         Multiplayer.PeerDisconnected += OnPeerDisconnected;
         Multiplayer.ConnectedToServer += OnConnected;
-        Multiplayer.ConnectionFailed += () => Fail("Não foi possível conectar. Confira o IP, a porta e se o anfitrião criou a partida.");
+        Multiplayer.ConnectionFailed += () => Fail("Não foi possível entrar na sala. Confira o código e se vocês estão na mesma rede (mesmo Wi-Fi ou roteador).");
         Multiplayer.ServerDisconnected += () => Fail("O anfitrião encerrou a partida.");
         Crystal.BrokenEvent += OnCrystalBroken;
         Crystal.RegrownEvent += OnCrystalRegrown;
@@ -72,16 +81,57 @@ public partial class NetManager : Node
     public Error Host(int port = DefaultPort)
     {
         Leave(silent: true);
-        _peer = new ENetMultiplayerPeer();
-        var err = _peer.CreateServer(port, MaxPlayers - 1);
-        if (err != Error.Ok) { _peer = null; SetStatus(Loc.F("Não deu para abrir a porta {0} ({1}).", port, err)); return err; }
+        // se a porta estiver ocupada (outro programa), tenta as próximas (o código da sala guarda qual foi)
+        Error err = Error.Failed;
+        for (int i = 0; i < RoomCode.PortSlots; i++)
+        {
+            _peer = new ENetMultiplayerPeer();
+            err = _peer.CreateServer(port + i, MaxPlayers - 1);
+            if (err == Error.Ok) { port += i; break; }
+            _peer = null;
+        }
+        if (err != Error.Ok) { SetStatus(Loc.F("Não deu para abrir a sala ({0}). Feche outros jogos e tente de novo.", err)); return err; }
         Multiplayer.MultiplayerPeer = _peer;
+        HostPort = port;
         _welcomed = true;
         SnapshotShared();
         WireEnemies();
-        var ips = IP.GetLocalAddresses().Where(a => a.Contains('.') && !a.StartsWith("127.") && !a.StartsWith("169.254")).ToList();
-        SetStatus(Loc.F("Partida aberta na porta {0}. Seus amigos entram com o seu IP: {1}", port, ips.Count > 0 ? string.Join(" ou ", ips) : "127.0.0.1"));
+        RoomCodes.Clear();
+        foreach (var ip in RoomCode.LocalAddresses(IP.GetLocalAddresses()))
+            if (RoomCode.Encode(ip, port) is { } c) RoomCodes.Add((c, ip));
+        if (RoomCodes.Count == 0 && RoomCode.Encode("127.0.0.1", port) is { } local) RoomCodes.Add((local, "127.0.0.1"));
+        RoomCodeText = RoomCodes.Count > 0 ? RoomCodes[0].code : "";
+        _beacon = new PacketPeerUdp();
+        _beacon.SetBroadcastEnabled(true);
+        _beaconT = 0f;
+        SetStatus(Loc.F("Sala criada! Código: {0}. Quem estiver na mesma rede vê a sua sala na lista ou digita o código.", RoomCodeText));
         return Error.Ok;
+    }
+
+    /// <summary>Entra na sala pelo código (ou por um IP digitado, para quem prefere).</summary>
+    public Error JoinCode(string text)
+    {
+        if (RoomCode.LooksLikeIp(text)) return Join(text.Trim(), DefaultPort);
+        if (!RoomCode.TryDecode(text, out var ip, out int port))
+        {
+            SetStatus(Loc.T("Código inválido. Confira as letras com quem criou a sala (ex.: K7M2-QX4A)."));
+            return Error.InvalidParameter;
+        }
+        return Join(ip, port);
+    }
+
+    /// <summary>Anuncia a sala na rede (~1 vez por segundo): quem abre a tela de multijogador vê a sala na lista.</summary>
+    void SendBeacon()
+    {
+        if (_beacon == null) return;
+        string name = MyAppearance().Name;
+        if (string.IsNullOrWhiteSpace(name)) name = Loc.T("Escavador");
+        var msg = System.Text.Encoding.UTF8.GetBytes($"{BeaconTag}|{Version}|{HostPort}|{name.Replace("|", " ")}|{PlayerCount}|{MaxPlayers}|{RoomCodeText}");
+        foreach (var to in new[] { "255.255.255.255", "127.0.0.1" })
+        {
+            _beacon.SetDestAddress(to, BeaconPort);
+            _beacon.PutPacket(msg);
+        }
     }
 
     /// <summary>Conecta numa partida aberta.</summary>
@@ -108,6 +158,10 @@ public partial class NetManager : Node
             Multiplayer.MultiplayerPeer = null;
         }
         _peer = null;
+        _beacon?.Close();
+        _beacon = null;
+        RoomCodeText = "";
+        RoomCodes.Clear();
         foreach (var r in _remotes.Values) if (IsInstanceValid(r)) r.QueueFree();
         _remotes.Clear();
         ApplyGroupBalance(silent: true);
@@ -411,6 +465,7 @@ public partial class NetManager : Node
     public override void _Process(double delta)
     {
         if (_peer == null) return;
+        if (IsHost && _beacon != null && (_beaconT -= (float)delta) <= 0) { _beaconT = 1f; SendBeacon(); }
         if (!_welcomed || GameState.Instance == null || Main?.CurrentMode != Main.Mode.Playing) return;
         var d = GameState.Instance.Data;
         // dinheiro: a diferença vai para o anfitrião; ele manda o valor oficial para todos

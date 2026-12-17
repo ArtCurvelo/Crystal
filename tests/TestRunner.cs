@@ -76,6 +76,7 @@ public partial class TestRunner : Node
             Run("Jornal de atualizações", TestChangelog);
             Run("Visual do personagem", TestAppearance);
             Run("Equilíbrio para grupo", TestGroupBalance);
+            Run("Código da sala", TestRoomCode);
             Run("Vila: encomendas do quadro", () =>
             {
                 Fresh(); GS.NewGame();
@@ -1887,6 +1888,40 @@ public partial class TestRunner : Node
         Settings.Data.LastSeenChangelog = ChangelogData.Latest.Version;
         Check(!MainMenu.HasUnseenNews, "depois de abrir: sem destaque");
         Settings.Data.LastSeenChangelog = before;
+    }
+
+    void TestRoomCode()
+    {
+        foreach (var (ip, port) in new[] { ("192.168.0.15", NetManager.DefaultPort), ("10.0.0.2", NetManager.DefaultPort + 1), ("26.143.7.200", NetManager.DefaultPort + 3), ("255.255.255.255", NetManager.DefaultPort), ("0.0.0.0", NetManager.DefaultPort + 2) })
+        {
+            string code = RoomCode.Encode(ip, port);
+            Check(code != null && code.Length == 9 && code[4] == '-' && RoomCode.TryDecode(code, out var dip, out int dport) && dip == ip && dport == port, $"código {code} volta para {ip}:{port}");
+        }
+        string c = RoomCode.Encode("192.168.0.15", NetManager.DefaultPort);
+        Check(RoomCode.TryDecode(c.ToLowerInvariant().Replace("-", " "), out var ip2, out _) && ip2 == "192.168.0.15", "aceita minúsculas e espaço no lugar do traço");
+        string confusing = c.Replace('0', 'O').Replace('1', 'I');
+        Check(RoomCode.TryDecode(confusing, out var ip3, out _) && ip3 == "192.168.0.15", "O vale 0 e I vale 1");
+        // um caractere errado quase sempre é recusado (6 bits de conferência)
+        int caught = 0, total = 0;
+        const string alpha = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+        var clean = RoomCode.Normalize(c);
+        for (int i = 0; i < 8; i++)
+            foreach (char ch in alpha)
+            {
+                if (ch == clean[i]) continue;
+                total++;
+                var typo = clean.Substring(0, i) + ch + clean.Substring(i + 1);
+                if (!RoomCode.TryDecode(typo, out _, out _)) caught++;
+            }
+        Check(caught > total * 0.9, $"erro de digitação recusado ({caught}/{total})");
+        Check(!RoomCode.TryDecode("", out _, out _) && !RoomCode.TryDecode("ABC", out _, out _) && !RoomCode.TryDecode("UUUU-UUUU", out _, out _), "código vazio, curto ou com letra inválida recusado");
+        Check(RoomCode.Encode("192.168.0.15", 1234) == null && RoomCode.Encode("abc", NetManager.DefaultPort) == null, "porta fora das do jogo ou IP inválido não geram código");
+        Check(RoomCode.LooksLikeIp("192.168.0.20") && !RoomCode.LooksLikeIp(c), "IP digitado ainda é aceito");
+        var addrs = RoomCode.LocalAddresses(new[] { "127.0.0.1", "26.1.2.3", "fe80::1", "169.254.3.3", "192.168.1.7", "10.0.0.4" });
+        Check(addrs.SequenceEqual(new[] { "192.168.1.7", "10.0.0.4", "26.1.2.3" }), "rede de casa primeiro, rede virtual depois, ignora 127/169.254/IPv6: " + string.Join(",", addrs));
+        var room = LanRooms.Parse($"{NetManager.BeaconTag}|0.40.0|24565|Bia|2|4|{c}", "192.168.1.9", 1.0);
+        Check(room != null && room.Ip == "192.168.1.9" && room.Host == "Bia" && room.Players == 2 && room.Code == c, "anúncio da sala lido");
+        Check(LanRooms.Parse("OUTRO|x", "1.2.3.4", 0) == null && LanRooms.Parse($"{NetManager.BeaconTag}|v|porta|n|1|4|c", "1.2.3.4", 0) == null, "anúncio estranho ignorado");
     }
 
     void TestGroupBalance()

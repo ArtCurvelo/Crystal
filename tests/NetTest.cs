@@ -16,7 +16,8 @@ public partial class NetTest : Node
 {
     public Main Main;
     public bool IsHost;
-    const int Port = 24599;
+    // porta dentro das que o código da sala aceita (padrão + 0..3), sem brigar com um jogo aberto na padrão
+    const int Port = NetManager.DefaultPort + 2;
     int _ok, _fail;
 
     void Check(bool cond, string what)
@@ -59,6 +60,8 @@ public partial class NetTest : Node
         gs.Data.Money += 150;
         Check(Main.Buildings.Place(BuildIds.Light, Main.World.SpawnPoint + new Vector3(-4, 0, -4), 0) != null && gs.Data.Money == 0, "poste colocado antes de abrir a partida");
         Check(Main.Net.Host(Port) == Error.Ok, "abriu a partida");
+        bool decoded = RoomCode.TryDecode(Main.Net.RoomCodeText, out var codeIp, out int codePort);
+        Check(Main.Net.HostPort == Port && decoded && codePort == Port && Main.Net.RoomCodes[0].ip == codeIp, $"sala com código ({Main.Net.RoomCodeText} = {codeIp}:{codePort})");
         Check(await Until(() => Main.Net.Remotes.Count == 1, 60), "convidado entrou");
         Check(Enemy.GroupSize == 2 && Mathf.IsEqualApprox(Crystal.GroupRespawnRate, 1.5f), $"grupo de 2: criaturas mais fortes, depósitos mais rápidos ({Enemy.GroupSize}, {Crystal.GroupRespawnRate})");
         var someone = Main.World.Enemies.Enemies.First(e => !e.Def.Guardian && !e.Def.Boss && !e.Temporary);
@@ -154,7 +157,16 @@ public partial class NetTest : Node
         GameState.Instance.Data.Facade = new HouseLook { Wall = 4, Roof = 3, Trim = 2, Door = 2, Flowers = true, Banner = 2, Fence = true };
         bool joined = false;
         Main.Net.Joined += () => joined = true;
-        Main.Net.Join("127.0.0.1", Port);
+        // acha a sala do anfitrião pelo anúncio na rede e entra pelo código dela (como o jogador faria)
+        var lan = new LanRooms { Name = "TestLan" };
+        AddChild(lan);
+        lan.Start();
+        Check(lan.Listening, "escutando salas na rede");
+        Check(await Until(() => lan.Rooms.Count > 0, 30), "a sala do anfitrião apareceu na lista");
+        var room = lan.Rooms.FirstOrDefault();
+        Check(room != null && room.Host == "Anfitriao" && room.Players == 1 && room.Max == 4 && room.Port == Port && room.Version == UpdateManager.CurrentVersion, $"lista mostra a sala de quem criou ({room?.Host} {room?.Players}/{room?.Max})");
+        lan.Stop();
+        Check(Main.Net.JoinCode(room?.Code ?? "") == Error.Ok, $"entrando pelo código {room?.Code}");
         Check(await Until(() => joined, 60), "entrou na partida");
         var gs = GameState.Instance;
         Check(gs.NetFollower && SaveSystem.SavePath.Contains("coop_"), "usa um save só de co-op (o de um jogador fica intacto)");

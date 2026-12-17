@@ -772,3 +772,24 @@ Pedido do diretor: formações gigantes e vários minérios; depois, "vê se a d
 - O jornal de Novidades foi traduzido (92 textos), e `TestChangelog` agora falha se uma entrada ficar sem inglês ou espanhol.
 - Vila: cada lote de jogador agrupa as próprias malhas ao ser montado (564 → 477 chamadas de desenho na vista da praça).
 - Medição atual (OpenGL, Baixa, sem placa de vídeo): média 15,8 FPS, igual à rodada anterior. O multijogador não pesou.
+
+## 17/12/2026 — Salas com código no multijogador (v0.40.0)
+- Pedido do diretor: a aba de multijogador estava confusa. Agora quem cria a sala recebe um código para passar aos amigos, e quem está na mesma rede entra com ele.
+- `Core/RoomCode.cs`:
+  - código de 8 caracteres "XXXX-XXXX" em base32 de Crockford: 32 bits do IPv4, 2 bits da porta (padrão + 0..3) e 6 bits de conferência;
+  - aceita minúsculas, espaço no lugar do traço, O = 0 e I/L = 1;
+  - `LocalAddresses` põe a rede de casa primeiro (192.168, depois 10, depois 172.16–31), depois redes virtuais como o Radmin (26.x), e ignora 127.x, 169.254 e IPv6.
+- `NetManager.Host`:
+  - se a porta estiver ocupada, tenta as próximas três;
+  - gera `RoomCodeText` e anuncia a sala por UDP a cada 1 s (`BeaconPort` 24600, para 255.255.255.255 e 127.0.0.1) com versão, porta, nome, jogadores e código;
+  - `JoinCode` entra pelo código, ou por um IP digitado.
+- `Core/LanRooms.cs`: escuta os anúncios enquanto a tela está aberta; a sala some depois de 4 s sem anúncio.
+- `UI/MultiplayerScreen.cs` foi refeita em dois cartões:
+  - **Criar sala**: um botão, sem porta;
+  - **Entrar numa sala**: lista das salas na rede, com nome, jogadores, "cheia" e versão diferente bloqueada, e campo para o código.
+  - No rodapé, uma dica do Radmin VPN para amigos em outra casa.
+- Placar (TAB): mostra **CÓDIGO DA SALA** para quem criou, também sozinho ("Esperando amigos…").
+- Testes:
+  - `TestRoomCode`: ida e volta, tolerância de digitação, mais de 90% dos erros de um caractere recusados, ordem dos endereços e leitura do anúncio;
+  - `NetTest`: o convidado acha a sala pela lista e entra pelo código. São 72 verificações (32 do anfitrião e 40 do convidado), agora na porta padrão + 2.
+- Ambiente novo: o Godot 4.5.1 mono foi baixado do GitHub e o .NET 8 instalado pelo apt (o host de downloads da Microsoft é bloqueado aqui).

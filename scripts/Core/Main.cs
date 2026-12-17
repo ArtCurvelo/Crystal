@@ -97,7 +97,7 @@ public partial class Main : Node
         AddChild(new OreIcons { Name = "OreIcons" });
         Net = new NetManager { Name = "Net", Main = this };
         AddChild(Net);
-        Scoreboard = new ScoreboardOverlay { Name = "Scoreboard", Rows = () => Net.Connected ? Net.ScoreRows() : null };
+        Scoreboard = new ScoreboardOverlay { Name = "Scoreboard", Rows = () => Net.Connected ? Net.ScoreRows() : null, Code = () => Net.IsHost ? Net.RoomCodeText : "" };
         AddChild(Scoreboard);
         Net.Disconnected += why =>
         {
@@ -1362,6 +1362,7 @@ public partial class Main : Node
     public void OpenHelpForTour() => _help.Open();
     public void OpenChangelogForTour() => _changelog.Open();
     public void OpenMultiplayerForTour() => _multi.Open();
+    public MultiplayerScreen MultiplayerForTour => _multi;
     public void OpenSettingsForTour() => _settings.Open();
     public void OpenCompletionForTour() => _completion.Open();
 

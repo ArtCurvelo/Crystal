@@ -36,6 +36,10 @@ public partial class ScreenshotTour : Node
             Main.OpenMultiplayerForTour();
             await Wait(0.6f);
             await Shot("58_multiplayer_menu");
+            Main.MultiplayerForTour.Lan.InjectForTour(new LanRooms.Room("192.168.0.15", NetManager.DefaultPort, "Bia", 2, 4, UpdateManager.CurrentVersion, RoomCode.Encode("192.168.0.15", NetManager.DefaultPort), 0));
+            Main.MultiplayerForTour.Lan.InjectForTour(new LanRooms.Room("192.168.0.22", NetManager.DefaultPort, "Caio", 4, 4, UpdateManager.CurrentVersion, RoomCode.Encode("192.168.0.22", NetManager.DefaultPort), 0));
+            await Wait(0.4f);
+            await Shot("58_multiplayer_rooms");
             GameState.Instance.QuitClean();
             return;
         }
