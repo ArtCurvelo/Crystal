@@ -1,0 +1,32 @@
+{
+  "version": "0.40.0",
+  "engine": "4.5.1",
+  "notes": "Multijogador: salas com código e lista de salas da rede",
+  "setupUrl": "https://github.com/ArtCurvelo/Crystal/raw/main/dist/CrystalExcavator-Setup.exe",
+  "files": [
+    {
+      "path": "CrystalExcavator.pck",
+      "url": "https://raw.githubusercontent.com/ArtCurvelo/Crystal/updates/CrystalExcavator.pck?v=0.40.0",
+      "sha256": "e9d684c393d7cb44a5f9f47ada8caed236a6d79cd1980b3ce98729f8fc3ad599",
+      "size": 17780512
+    },
+    {
+      "path": "data_CrystalExcavator_windows_x86_64/CrystalExcavator.dll",
+      "url": "https://raw.githubusercontent.com/ArtCurvelo/Crystal/updates/data_CrystalExcavator_windows_x86_64/CrystalExcavator.dll?v=0.40.0",
+      "sha256": "f52170dfcd5977b36678cff4b207220ee456ba919047d4495fbfec584140ae0d",
+      "size": 2310656
+    },
+    {
+      "path": "data_CrystalExcavator_windows_x86_64/CrystalExcavator.deps.json",
+      "url": "https://raw.githubusercontent.com/ArtCurvelo/Crystal/updates/data_CrystalExcavator_windows_x86_64/CrystalExcavator.deps.json?v=0.40.0",
+      "sha256": "bc375d73a590ad15806ebadd1a3328b063a0789a9ac118fda5cd7ff2eb76d472",
+      "size": 27172
+    },
+    {
+      "path": "data_CrystalExcavator_windows_x86_64/CrystalExcavator.runtimeconfig.json",
+      "url": "https://raw.githubusercontent.com/ArtCurvelo/Crystal/updates/data_CrystalExcavator_windows_x86_64/CrystalExcavator.runtimeconfig.json?v=0.40.0",
+      "sha256": "c00b42e04642331c2a6a6b11c293ee9d39f669163e8dc13b6a4dc68216c9b1b6",
+      "size": 358
+    }
+  ]
+}
